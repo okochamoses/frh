@@ -442,6 +442,60 @@ export async function seedAdmin({ email = uniqueEmail("admin"), password = "Pass
   return { uid, email, password, idToken };
 }
 
+/** Plain JSON to Firestore's REST value encoding. */
+export function toFirestoreValue(value) {
+  if (value === null || value === undefined) return { nullValue: null };
+  if (typeof value === "boolean") return { booleanValue: value };
+  if (typeof value === "number") {
+    return Number.isInteger(value) ? { integerValue: String(value) } : { doubleValue: value };
+  }
+  if (typeof value === "string") return { stringValue: value };
+  if (Array.isArray(value)) return { arrayValue: { values: value.map(toFirestoreValue) } };
+  return {
+    mapValue: { fields: Object.fromEntries(Object.entries(value).map(([k, v]) => [k, toFirestoreValue(v)])) },
+  };
+}
+
+/**
+ * Writes `catalogue/services` from an array of items (each with its `id`),
+ * rules bypassed — the state the admin's one-time set-up leaves behind.
+ */
+export async function seedCatalogue(items) {
+  const map = Object.fromEntries(items.map(({ id, ...item }) => [id, item]));
+  const res = await fetch(
+    `${FIRESTORE_EMULATOR}/v1/projects/${EMULATOR_PROJECT_ID}/databases/(default)/documents/catalogue/services`,
+    { method: "PATCH", headers: ADMIN_HEADERS, body: JSON.stringify({ fields: { items: toFirestoreValue(map) } }) }
+  );
+  if (!res.ok) throw new Error(`Failed to seed catalogue: ${res.status} ${await res.text()}`);
+}
+
+/** `catalogue/services`'s items as `{id: item}`, read with admin access; null if absent. */
+export async function readCatalogue() {
+  const res = await fetch(
+    `${FIRESTORE_EMULATOR}/v1/projects/${EMULATOR_PROJECT_ID}/databases/(default)/documents/catalogue/services`,
+    { headers: ADMIN_HEADERS }
+  );
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Failed to read catalogue: ${res.status} ${await res.text()}`);
+  return fromFirestoreValue({ mapValue: { fields: (await res.json()).fields } }).items ?? {};
+}
+
+function fromFirestoreValue(value) {
+  if ("nullValue" in value) return null;
+  if ("booleanValue" in value) return value.booleanValue;
+  if ("integerValue" in value) return Number(value.integerValue);
+  if ("doubleValue" in value) return value.doubleValue;
+  if ("stringValue" in value) return value.stringValue;
+  if ("timestampValue" in value) return value.timestampValue;
+  if ("arrayValue" in value) return (value.arrayValue.values ?? []).map(fromFirestoreValue);
+  if ("mapValue" in value) {
+    return Object.fromEntries(
+      Object.entries(value.mapValue.fields ?? {}).map(([k, v]) => [k, fromFirestoreValue(v)])
+    );
+  }
+  return null;
+}
+
 /**
  * Writes a booking straight into the emulator (admin access, rules bypassed) —
  * for giving a client a history: a past visit to rebook, or an upcoming one.

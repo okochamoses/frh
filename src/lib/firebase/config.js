@@ -1,5 +1,5 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
-import { getFirestore, connectFirestoreEmulator } from "firebase/firestore";
+import { getFirestore, initializeFirestore, connectFirestoreEmulator } from "firebase/firestore";
 import {
   getAuth,
   initializeAuth,
@@ -25,7 +25,7 @@ export const USE_EMULATOR = process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATOR === "t
 
 export const EMULATOR_PROJECT_ID = "demo-flourish";
 
-const EMULATOR_HOST = process.env.NEXT_PUBLIC_FIREBASE_EMULATOR_HOST || "127.0.0.1";
+export const EMULATOR_HOST = process.env.NEXT_PUBLIC_FIREBASE_EMULATOR_HOST || "127.0.0.1";
 const AUTH_EMULATOR_PORT = Number(process.env.NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_PORT || 9099);
 const FIRESTORE_EMULATOR_PORT = Number(process.env.NEXT_PUBLIC_FIREBASE_FIRESTORE_EMULATOR_PORT || 8080);
 const FUNCTIONS_EMULATOR_PORT = Number(process.env.NEXT_PUBLIC_FIREBASE_FUNCTIONS_EMULATOR_PORT || 5001);
@@ -109,7 +109,25 @@ if (typeof window !== "undefined" && !USE_EMULATOR && !app.__appCheck) {
   }
 }
 
-export const db = getFirestore(app);
+/*
+ * Under the emulator, Firestore uses long polling instead of its streaming
+ * channel: WebKit never receives the emulator's streamed responses over plain
+ * HTTP, so listeners and reads hang in the iPhone test runs. Production keeps
+ * the default transport, which falls back to long polling by itself when a
+ * network blocks streaming.
+ */
+function createDb() {
+  if (!USE_EMULATOR) return getFirestore(app);
+  try {
+    return initializeFirestore(app, { experimentalForceLongPolling: true });
+  } catch {
+    // Fast refresh re-evaluates this module against an app whose Firestore
+    // is already initialised.
+    return getFirestore(app);
+  }
+}
+
+export const db = createDb();
 
 /**
  * Auth, initialised *without* a popup/redirect resolver.

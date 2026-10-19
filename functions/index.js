@@ -25,7 +25,6 @@ const {
     getBookingsInWindow,
     claimAdminDigest,
     isAdminEmail,
-    getPriceList,
     findVerifiedAccount,
     linkWalkInBookings,
     serverTimestamp,
@@ -386,24 +385,15 @@ function requireLiveBooking(booking, uid) {
     return booking;
 }
 
-/**
- * Which site's price list a public booking is priced from. v1 and v2 carry
- * separate lists; a client too old to say which is the v1 site.
- */
-function parsePriceList(value) {
-    return value === "v2" ? "v2" : "v1";
-}
-
 exports.createBooking = onCall(
     {cors: true, secrets: ["BOOKING_SECRET"]},
     async (request) => {
         const {uid, email, anonymous} = requireCaller(request);
-        const {serviceTitles, startTime, guest, notes, priceList} = request.data ?? {};
+        const {serviceTitles, startTime, guest, notes} = request.data ?? {};
 
-        const prices = await getPriceList(parsePriceList(priceList));
         let priced;
         try {
-            priced = lookup(serviceTitles, prices);
+            priced = await lookup(serviceTitles);
         } catch (err) {
             throw new HttpsError("invalid-argument", err.message);
         }
@@ -530,11 +520,11 @@ exports.adminCreateBooking = onCall(
         const {email: adminEmail} = await requireAdminCaller(request);
         const {serviceTitles, customer, served, startTime, notes} = request.data ?? {};
 
-        // Walk-ins are picked from the v2 services grid, so they take v2 prices.
-        const prices = await getPriceList("v2");
+        // The desk can still record a style the salon has taken off the online
+        // menu: hidden means "not bookable online", not "no longer done".
         let priced;
         try {
-            priced = lookup(serviceTitles, prices);
+            priced = await lookup(serviceTitles, {allowHidden: true});
         } catch (err) {
             throw new HttpsError("invalid-argument", err.message);
         }

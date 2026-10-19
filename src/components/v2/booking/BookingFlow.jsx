@@ -17,7 +17,8 @@ import { ensureGuestSession } from "@/lib/firebase/authService";
 import { MOBILE_HINT, isValidMobile, normaliseMobile } from "@/lib/phone";
 import { createBooking, subscribeUserBookings } from "@/lib/firebase/bookingService";
 import { updateMobileNumber } from "@/lib/firebase/userService";
-import { LOOK_BY_SLUG, SERVICE_BY_TITLE } from "@/lib/booking/catalogue";
+import { LOOK_BY_SLUG, SERVICE_BY_TITLE, isCatalogueLive } from "@/lib/booking/catalogue";
+import { useCatalogueVersion } from "@/lib/booking/useCatalogue";
 import { track } from "@/lib/analytics";
 import {
   MAX_APPOINTMENT_MINUTES,
@@ -187,7 +188,10 @@ export default function BookingFlow() {
   useEffect(() => {
     const saved = readStorage("sessionStorage", CART_KEY);
     if (saved) {
-      const titles = (saved.selected ?? []).filter((t) => SERVICE_BY_TITLE.has(t));
+      // Kept even when the bundled menu doesn't know them: a style added since
+      // the build only resolves once the live catalogue loads. The prune below
+      // drops whatever it still doesn't know after that.
+      const titles = (Array.isArray(saved.selected) ? saved.selected : []).filter((t) => typeof t === "string");
       setSelected(titles);
       if (saved.date && saved.time) {
         setDate(saved.date);
@@ -207,6 +211,17 @@ export default function BookingFlow() {
     if (!restored) return;
     writeStorage("sessionStorage", CART_KEY, result ? null : { selected, date, time, step, notes });
   }, [restored, selected, date, time, step, notes, result]);
+
+  // Once the live menu is in, a title it doesn't know has been retired or
+  // hidden since it went in the cart.
+  const catalogueVersion = useCatalogueVersion();
+  useEffect(() => {
+    if (!restored || !isCatalogueLive()) return;
+    setSelected((prev) => {
+      const kept = prev.filter((t) => SERVICE_BY_TITLE.has(t));
+      return kept.length === prev.length ? prev : kept;
+    });
+  }, [restored, catalogueVersion, setSelected]);
 
   // ── The client's own bookings (for rebooking and "booked before") ─────────
   // A guest's bookings belong to their anonymous session, so a guest who booked
@@ -324,11 +339,17 @@ export default function BookingFlow() {
   const lookParamRead = useRef(false);
   useEffect(() => {
     if (!restored || lookParamRead.current) return;
-    lookParamRead.current = true;
 
     const params = new URLSearchParams(window.location.search);
     const slug = params.get("look");
-    if (!slug) return;
+    if (!slug) {
+      lookParamRead.current = true;
+      return;
+    }
+    // A look newer than this build is only known once the live catalogue
+    // loads; this runs again when it does.
+    if (!LOOK_BY_SLUG.has(slug) && !isCatalogueLive()) return;
+    lookParamRead.current = true;
 
     params.delete("look");
     const qs = params.toString();
@@ -363,7 +384,7 @@ export default function BookingFlow() {
     // had something stays on the grid, where the new card is visibly added
     // next to what they picked before.
     setStep(selectedRef.current.length === 0 ? 2 : 1);
-  }, [restored, refuseIfTooLong]);
+  }, [restored, refuseIfTooLong, catalogueVersion]);
 
   const goTo = (n) => {
     // The whole point of the funnel: which step people leave from.
@@ -498,7 +519,6 @@ export default function BookingFlow() {
         startTime: toInstant(date, time),
         guest: guestDetails,
         notes,
-        priceList: "v2",
       });
       track("booking_complete", {
         value: options.reduce((sum, o) => sum + o.price, 0),

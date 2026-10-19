@@ -1,31 +1,41 @@
 /**
  * The service catalogue, shaped for browsing.
  *
- * `src/data/services.json` is a flat export from the salon's booking
- * software. The v2 booking page wants something closer to how people choose a
- * hairstyle: one card per look, with the sizes or lengths of that look inside
- * it. The export already encodes that grouping — variants of one look share a
- * "Service ID" (Shuku jumbo / medium / mini all carry 20,639,708) — so this
- * module turns shared ids into looks with variants.
+ * The salon edits its services from /admin/services; they live in Firestore
+ * at `catalogue/services` as `{items: {id: item}}`. `src/data/services.json`
+ * is a snapshot of those items taken at build time (scripts/pull-catalogue.mjs),
+ * so the static pages render the menu without waiting on the network, and
+ * `CatalogueSync` (useCatalogue.js) swaps the live items in once they load.
  *
- * The `title` of each service stays the booking key: it is what the
- * `createBooking` callable prices against, so it is sent exactly as it appears
- * in the JSON, trailing spaces included.
+ * Items are one bookable service each. The booking page wants something
+ * closer to how people choose a hairstyle: one card per look, with the sizes
+ * or lengths of that look inside it, so items sharing a `lookId` become one
+ * look with variants.
  *
- * Optional per-service fields read from services.json (all may be omitted):
- *   rebookAfterDays  number | null  How long until a client is usually due again.
- *                                   Overrides the category default below; null
- *                                   switches rebook suggestions off for it.
- *   pairsWith        string[]       Titles to suggest alongside it.
- *   takeDown         string         Title of the service that removes it.
- *   displayName      string         A shorter name for cards and the summary.
- *   lookId           string         Groups rows into one look, overriding the
- *                                   export's "Service ID".
- *   lookName         string         The look's name when `lookId` grouped it.
- *   variantLabel     string         Label for this row inside its look.
+ * The `title` of each item stays the booking key: it is what the
+ * `createBooking` callable prices against, so it is sent exactly as stored,
+ * trailing spaces included, and the admin never edits it.
+ *
+ * Item fields:
+ *   title            string         The booking key. Never changes.
+ *   lookId           string         Groups items into one look; also its URL slug.
+ *   lookName         string         The look's name on cards.
+ *   variantLabel     string | null  This item's label inside its look.
+ *   category         string         One of CATEGORIES' ids.
+ *   description      string
+ *   price, duration  number         Naira; minutes.
+ *   image            string | null  A photo in `public/`, or an uploaded one.
+ *   active           boolean        False hides it from booking without deleting it.
+ *   featured         boolean
+ *   sortOrder        number         Menu order within a category.
+ *   rebookAfterDays  number | null  (optional) How long until a client is usually
+ *                                   due again. Overrides the category default
+ *                                   below; null switches rebook suggestions off.
+ *   pairsWith        string[]       (optional) Titles to suggest alongside it.
+ *   takeDown         string         (optional) Title of the service that removes it.
  */
 
-import services from "@/data/services.json";
+import snapshot from "@/data/services.json";
 
 // ── Categories ────────────────────────────────────────────────────────────────
 
@@ -58,7 +68,7 @@ export function categoryLabel(id) {
 
 /**
  * Starting points, in days, for when a client is usually due again. A
- * `rebookAfterDays` on the service in services.json always wins.
+ * `rebookAfterDays` on the item always wins.
  */
 const CATEGORY_REBOOK_DAYS = {
   "Twists and Coils": 35,
@@ -99,35 +109,18 @@ const DEFAULT_TAKE_DOWN = {
   "SAT with weaves": "SAT(Small Cutting)loosening",
 };
 
-/** Labels for variants whose title is too long or has no " - " suffix to borrow from. */
-const VARIANT_LABELS = {
-  "Interlocking/Relocking Mini Locs": "Mini locs",
-  "Interlocking/Relocking Mini Locs - Jumbo sized/Regular Sized Locs": "Jumbo / regular locs",
-  "Interlocking/Relocking Mini Locs - Medium Sized Locs (Interlocing and relocking)": "Medium locs",
-  "Cornrows (weaves)": "Simple",
-  "Pony Tail (Packing gel)": "Adult",
-  "Sister Locs": "Standard length",
-  "All Toe Fixing": "All toes",
-};
-
-/** Names for looks whose shared base title reads badly on a card. */
-const LOOK_NAMES = {
-  "Interlocking/Relocking Mini Locs": "Interlocking / relocking",
-  "Starter loc": "Starter locs",
-};
-
 // ── Building looks ────────────────────────────────────────────────────────────
 
 const clean = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
-const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
- * A look's name reduced to a URL-safe word, e.g. "Barrel twists" -> "barrel-twists".
+ * A name reduced to a URL-safe word, e.g. "Barrel twists" -> "barrel-twists".
+ * New looks take their `lookId` from this, and new items their id.
  *
  * Diacritics are folded rather than dropped so a name that carries one still
  * yields the letter under it instead of losing it from the slug.
  */
-const slugify = (s) =>
+export const slugify = (s) =>
   clean(s)
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -200,53 +193,47 @@ function rebookDaysFor(service) {
   return CATEGORY_REBOOK_DAYS[service.category] ?? null;
 }
 
-// The same rows the server will accept: header rows are section titles in the
-// salon's export, not bookable services (functions/lib/serviceCatalogue.js).
-const bookable = services.filter((s) => !s.header && s.title && s["Online Booking"] !== "Disabled");
-
 /** Every bookable service, keyed by its exact title. */
 export const SERVICE_BY_TITLE = new Map();
 
-/** Every look, keyed by id. */
+/** Every look, keyed by id. A look's id is its slug, so it survives a rebuild. */
 export const LOOK_BY_ID = new Map();
 
 /**
  * Looks by the slug that addresses them in a URL — `/booking?look=barrel-twists`.
- *
- * The `look-N` ids are ordinals over the salon's export order, so inserting one
- * row upstream renumbers every look after it. That is harmless while the id
- * never leaves the bundle, but a link carrying it would quietly point at a
- * different style after the next `sync:services`. A slug taken from the name
- * moves with the look instead, and reads as the style in the address bar.
+ * The slug is the look's `lookId`, which the admin sets once when the look is
+ * created, so a shared link keeps pointing at the same style however the menu
+ * around it changes.
  */
 export const LOOK_BY_SLUG = new Map();
 
-function buildLooks() {
+/**
+ * Groups catalogue items into looks, in menu order.
+ *
+ * Pure: it builds new objects and touches none of the module's live maps, so
+ * the admin can group the full catalogue — hidden items included — without
+ * disturbing what the booking page shows.
+ *
+ * @param {Array<object>} items Catalogue items (see the header of this file).
+ * @param {{includeHidden?: boolean}} [options] Keep `active: false` items.
+ */
+export function buildLooks(items, { includeHidden = false } = {}) {
+  const rows = items
+    .filter((s) => s && typeof s.title === "string" && s.title.trim())
+    .filter((s) => includeHidden || s.active !== false)
+    .slice()
+    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+
   const groups = new Map();
-  for (const s of bookable) {
-    /*
-     * The export's shared "Service ID" only groups the sizes the salon's
-     * software already knew were one service (Shuku jumbo/medium/mini). The
-     * rest of the catalogue reads as sixty unrelated rows — "Trimming only"
-     * and "Trimming With Blow Drying" as two services, three deep
-     * conditionings as three. `lookId` in services.json says which rows are
-     * one look regardless of what the export thinks, and wins over it.
-     */
-    const key = s.lookId
-      ? `${s.category}|look:${s.lookId}`
-      : s["Service ID"]
-        ? `${s.category}|${s["Service ID"]}`
-        : `${s.category}|${s.title}`;
+  for (const s of rows) {
+    const key = `${s.category}|${s.lookId || slugify(s.title)}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(s);
   }
 
-  const looks = [];
-  let n = 0;
-
-  // Two looks can reduce to the same slug ("Wash & go" in two categories, say).
-  // The first keeps the bare word and the rest are numbered, so a slug always
-  // addresses exactly one look.
+  // Two looks could still reduce to the same slug (one `lookId` in two
+  // categories). The first keeps the bare word and the rest are numbered, so a
+  // slug always addresses exactly one look.
   const taken = new Set();
   const uniqueSlug = (base) => {
     let slug = base;
@@ -254,69 +241,54 @@ function buildLooks() {
     taken.add(slug);
     return slug;
   };
-  for (const rows of groups.values()) {
-    n += 1;
-    const first = rows[0];
-    const isGroup = rows.length > 1;
-    // Rows grouped by `lookId` share no common title to borrow a name from, so
-    // they carry `lookName` instead; the " - " suffix convention still covers
-    // the looks the export grouped itself.
-    const lookName = clean(rows.find((s) => s.lookName)?.lookName);
-    const rawBase = lookName || (isGroup ? clean(first.title.split(" - ")[0]) : clean(first.displayName || first.title));
-    const baseName = LOOK_NAMES[rawBase] ?? rawBase;
 
-    const options = rows.map((s, i) => {
-      const [, suffix] = clean(s.title).split(" - ");
-      const label =
-        clean(s.variantLabel) ||
-        VARIANT_LABELS[clean(s.title)] ||
-        (suffix ? suffix.replace(new RegExp(`\\s*${escapeRegExp(rawBase.split(" ").pop())}$`, "i"), "").trim() || suffix : null) ||
-        (isGroup ? "Standard" : null);
+  const looks = [];
+  for (const group of groups.values()) {
+    const first = group[0];
+    const isGroup = group.length > 1;
+    const name = clean(first.lookName) || clean(first.title);
+    const slug = uniqueSlug(first.lookId || slugify(name) || `look-${looks.length + 1}`);
 
-      const option = {
-        id: `${n}-${i}`,
+    const options = group.map((s, i) => {
+      const label = clean(s.variantLabel) || (isGroup ? "Standard" : null);
+      return {
+        id: `${slug}-${i}`,
+        itemId: s.id ?? null,
         title: s.title, // exact — the booking key
-        name: isGroup ? `${baseName} · ${label}` : baseName,
+        name: isGroup ? `${name} · ${label}` : name,
         label,
         price: Number(s.price) || 0,
-        basePrice: Number(s.price) || 0,
         duration: Number(s.duration) || 0,
         category: s.category,
+        active: s.active !== false,
+        lookId: slug,
         rebookAfterDays: rebookDaysFor(s),
         pairsWith: Array.isArray(s.pairsWith) ? s.pairsWith : null,
         takeDown: typeof s.takeDown === "string" ? s.takeDown : null,
       };
-      SERVICE_BY_TITLE.set(s.title, option);
-      return option;
     });
 
     // Cheapest first, so "from ₦3,000" is the first thing in the size list.
     options.sort((a, b) => a.price - b.price || a.duration - b.duration);
 
-    const image = rows.map((s) => usableImage(s.imageUrl)).find(Boolean) ?? null;
-
     const look = {
-      id: `look-${n}`,
-      slug: uniqueSlug(slugify(baseName) || `look-${n}`),
-      name: baseName,
+      id: slug,
+      slug,
+      name,
       category: first.category,
-      image,
-      description: splitDescription(first.Description),
+      image: group.map((s) => usableImage(s.image)).find(Boolean) ?? null,
+      description: splitDescription(first.description),
       options,
       hasVariants: isGroup,
       minPrice: Math.min(...options.map((o) => o.price)),
       minDuration: Math.min(...options.map((o) => o.duration)),
       maxDuration: Math.max(...options.map((o) => o.duration)),
-      featured: rows.some((s) => s.featured),
+      featured: group.some((s) => s.featured),
     };
     look.ownText = [look.name, ...options.map((o) => `${o.title} ${o.label ?? ""}`), look.description]
       .join(" ")
       .toLowerCase();
     look.categoryText = `${categoryLabel(look.category)} ${CATEGORY_BY_ID[look.category]?.keywords ?? ""}`.toLowerCase();
-
-    for (const o of options) o.lookId = look.id;
-    LOOK_BY_ID.set(look.id, look);
-    LOOK_BY_SLUG.set(look.slug, look);
     looks.push(look);
   }
 
@@ -324,17 +296,44 @@ function buildLooks() {
     const i = CATEGORIES.findIndex((c) => c.id === id);
     return i === -1 ? CATEGORIES.length : i;
   };
-  // Stable within a category: the salon's own export order.
+  // Stable within a category: the items' own menu order.
   return looks
     .map((look, i) => ({ look, i }))
     .sort((a, b) => order(a.look.category) - order(b.look.category) || a.i - b.i)
     .map(({ look }) => look);
 }
 
-export const LOOKS = buildLooks();
+/** Every bookable look, in menu order. Rebuilt in place when the catalogue changes. */
+export const LOOKS = [];
 
-/** Categories that actually have bookable looks, in display order. */
-export const ACTIVE_CATEGORIES = CATEGORIES.filter((c) => LOOKS.some((l) => l.category === c.id));
+/** Categories that actually have bookable looks, in display order. Rebuilt in place too. */
+export const ACTIVE_CATEGORIES = [];
+
+/*
+ * The exports above are filled in place rather than reassigned, so a module
+ * that imported them keeps a live view: a component re-rendered by
+ * `useCatalogueVersion` reads the current menu from the same `LOOKS` it
+ * imported at load.
+ */
+function fill(items) {
+  const looks = buildLooks(items);
+  LOOKS.splice(0, LOOKS.length, ...looks);
+  SERVICE_BY_TITLE.clear();
+  LOOK_BY_ID.clear();
+  LOOK_BY_SLUG.clear();
+  for (const look of looks) {
+    LOOK_BY_ID.set(look.id, look);
+    LOOK_BY_SLUG.set(look.slug, look);
+    for (const o of look.options) SERVICE_BY_TITLE.set(o.title, o);
+  }
+  ACTIVE_CATEGORIES.splice(
+    0,
+    ACTIVE_CATEGORIES.length,
+    ...CATEGORIES.filter((c) => looks.some((l) => l.category === c.id))
+  );
+}
+
+fill(snapshot);
 
 export function lookForTitle(title) {
   const option = SERVICE_BY_TITLE.get(title);
@@ -388,18 +387,22 @@ export function suggestionFor(option, selectedTitles) {
   return null;
 }
 
-// ── Live prices ───────────────────────────────────────────────────────────────
+// ── Live catalogue ────────────────────────────────────────────────────────────
 
 /*
- * The salon edits v2 prices from /admin/prices; they live in Firestore at
- * `price_lists/v2` and override the export's numbers. The looks above are
- * built once per bundle, so an override is written onto those same objects
- * rather than rebuilding them — anything already holding an option (the cart,
- * an open sheet) sees the new price. `subscribeCatalogue` lets components
- * re-render when that happens; `useCatalogueVersion` wraps it for React.
+ * The bundle starts from the build-time snapshot; `setCatalogueItems` swaps
+ * in the live items from Firestore (CatalogueSync in useCatalogue.js) and
+ * rebuilds everything above. `subscribeCatalogue` lets components re-render
+ * when that happens; `useCatalogueVersion` wraps it for React.
  */
 let catalogueVersion = 0;
+let catalogueLive = false;
 const catalogueListeners = new Set();
+
+function changed() {
+  catalogueVersion += 1;
+  for (const listener of catalogueListeners) listener();
+}
 
 export function subscribeCatalogue(listener) {
   catalogueListeners.add(listener);
@@ -410,16 +413,29 @@ export function getCatalogueVersion() {
   return catalogueVersion;
 }
 
-/** Applies `{title: naira}` over the export's prices. A missing title reverts. */
-export function applyPriceList(prices = {}) {
-  for (const look of LOOKS) {
-    for (const o of look.options) {
-      const p = prices[o.title];
-      o.price = Number.isFinite(p) && p >= 0 ? p : o.basePrice;
-    }
-    look.options.sort((a, b) => a.price - b.price || a.duration - b.duration);
-    look.minPrice = Math.min(...look.options.map((o) => o.price));
-  }
-  catalogueVersion += 1;
-  for (const listener of catalogueListeners) listener();
+/** Replaces the catalogue with `items` (an array of items) and notifies listeners. */
+export function setCatalogueItems(items) {
+  if (!Array.isArray(items) || items.length === 0) return;
+  fill(items);
+  catalogueLive = true;
+  changed();
+}
+
+/**
+ * Records that the live catalogue has answered without replacing the menu —
+ * it isn't set up yet, or couldn't be read — so the snapshot is final.
+ */
+export function markCatalogueLive() {
+  if (catalogueLive) return;
+  catalogueLive = true;
+  changed();
+}
+
+/**
+ * True once the live catalogue has answered. Until then a title or look the
+ * snapshot doesn't know may simply be newer than the build, so anything that
+ * would discard one — a shared `?look=` link, a restored cart — waits.
+ */
+export function isCatalogueLive() {
+  return catalogueLive;
 }

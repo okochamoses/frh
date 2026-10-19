@@ -183,16 +183,6 @@ async function createBooking(data) {
  * `requireAdminCaller` in `index.js`): this function only answers "is this
  * address allowlisted", not "has anyone proven they own it".
  */
-/**
- * The admin-edited prices for one site's price list — `{title: naira}`, empty
- * when the salon has never changed anything. v1 and v2 are priced separately.
- */
-async function getPriceList(list) {
-    const doc = await db().collection("price_lists").doc(list).get();
-    const prices = doc.exists ? doc.data().prices : null;
-    return prices && typeof prices === "object" ? prices : {};
-}
-
 async function isAdminEmail(email) {
     const doc = await db().collection("admins").doc(email.toLowerCase()).get();
     return doc.exists;
@@ -306,7 +296,6 @@ module.exports = {
     getBookingsInWindow,
     claimAdminDigest,
     isAdminEmail,
-    getPriceList,
     findVerifiedAccount,
     linkWalkInBookings,
     serverTimestamp,

@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { MAX_APPOINTMENT_MINUTES, formatDuration, naira } from "@/lib/booking/schedule";
 import { SERVICE_BY_TITLE } from "@/lib/booking/catalogue";
-import { useCatalogueVersion } from "@/lib/booking/usePriceList";
+import { useCatalogueVersion } from "@/lib/booking/useCatalogue";
 import { track } from "@/lib/analytics";
 
 /**

@@ -1,4 +1,5 @@
 import variants from "./imageVariants.json";
+import { isUploadedImage, uploadedVariant } from "./uploadedImages";
 
 /**
  * The `next/image` loader for this site.
@@ -14,6 +15,9 @@ import variants from "./imageVariants.json";
  * we had before rather than a broken image.
  */
 export default function imageLoader({ src, width }) {
+  // A photo the salon uploaded from the admin carries its own widths.
+  if (isUploadedImage(src)) return uploadedVariant(src, width);
+
   const widths = variants[src];
 
   // The variants are the widths `next/image` can ask for, so this normally

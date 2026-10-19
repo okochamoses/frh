@@ -1,208 +1,170 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { merriweather } from "@/app/fonts";
 import { Button } from "@/components/ui/button";
-import services from "@/data/services.json";
 import { auth } from "@/lib/firebase/config";
-import { PRICE_LISTS, savePriceList, subscribePriceList } from "@/lib/firebase/priceListService";
+import { saveCatalogueField } from "@/lib/firebase/catalogueService";
+import { CATEGORIES, buildLooks } from "@/lib/booking/catalogue";
+import { parseNaira } from "@/lib/booking/catalogueEdits";
+import { useCatalogueItems } from "@/lib/booking/useCatalogue";
 
 /**
- * Edits the salon's two price lists. v1 (the original site) and v2 are priced
- * separately: each tab writes its own `price_lists/{list}` document, and the
- * booking callables price a visit from the list of the site it was booked on.
- *
- * Only prices that differ from `services.json` are stored, so clearing a box
- * (or typing the original price back) returns that service to the default.
+ * Every price on the menu in one grid, for changing several at once. Each
+ * hairstyle's own page (/admin/services) edits the same prices one style at
+ * a time. Saving writes only the prices that changed, and they apply to new
+ * bookings straight away; existing bookings keep the price they were made at.
  */
-
-const LABELS = { v1: "v1 site", v2: "v2 site" };
-
-const ROWS = services.filter((s) => !s.header && s.title);
-const CATEGORIES = Array.from(new Set(ROWS.map((s) => s.category)));
-
-const ngn = (n) => `₦${Number(n).toLocaleString("en-US")}`;
-
 export default function AdminPricesPage() {
-  const [list, setList] = useState("v2");
-  const [saved, setSaved] = useState(null); // overrides as stored
-  const [draft, setDraft] = useState({}); // title -> input string
+  const { status, items } = useCatalogueItems();
+  const [draft, setDraft] = useState({}); // itemId -> input string
   const [search, setSearch] = useState("");
-  const [status, setStatus] = useState(null); // {kind, text}
+  const [notice, setNotice] = useState(null); // {kind, text}
   const [saving, setSaving] = useState(false);
 
+  const looks = useMemo(() => (items ? buildLooks(items, { includeHidden: true }) : []), [items]);
+  const saved = useMemo(() => Object.fromEntries((items ?? []).map((item) => [item.id, item.price])), [items]);
+
+  // Start from the stored prices; keep any box being edited when another
+  // admin's save arrives.
   useEffect(() => {
-    setSaved(null);
-    setDraft({});
-    setStatus(null);
-    return subscribePriceList(
-      list,
-      (prices) => {
-        setSaved(prices);
-        setDraft(Object.fromEntries(Object.entries(prices).map(([t, p]) => [t, String(p)])));
-      },
-      () => setStatus({ kind: "error", text: "Couldn't load prices." })
-    );
-  }, [list]);
+    if (!items) return;
+    setDraft((d) => {
+      const next = {};
+      for (const item of items) next[item.id] = d[item.id] ?? String(item.price);
+      return next;
+    });
+  }, [items]);
 
-  // What would be stored: only valid numbers that differ from the default.
-  const { next, invalid } = useMemo(() => {
-    const next = {};
+  const { changes, invalid } = useMemo(() => {
+    const changes = {};
     const invalid = new Set();
-    for (const s of ROWS) {
-      const raw = (draft[s.title] ?? "").replace(/[,\s₦]/g, "");
-      if (raw === "") continue;
-      const n = Number(raw);
-      if (!Number.isInteger(n) || n < 0) invalid.add(s.title);
-      else if (n !== s.price) next[s.title] = n;
+    for (const [id, raw] of Object.entries(draft)) {
+      const n = parseNaira(raw);
+      if (n === null) invalid.add(id);
+      else if (n !== saved[id]) changes[id] = n;
     }
-    return { next, invalid };
-  }, [draft]);
+    return { changes, invalid };
+  }, [draft, saved]);
 
-  const dirty = saved !== null && JSON.stringify(sortKeys(next)) !== JSON.stringify(sortKeys(saved));
+  const dirty = Object.keys(changes).length > 0;
 
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase();
-    return term ? ROWS.filter((s) => s.title.toLowerCase().includes(term)) : ROWS;
-  }, [search]);
+    return term ? looks.filter((look) => look.ownText.includes(term)) : looks;
+  }, [looks, search]);
 
   const handleSave = async () => {
     if (invalid.size > 0) {
-      setStatus({ kind: "error", text: "Prices must be whole naira amounts." });
+      setNotice({ kind: "error", text: "Prices must be whole naira amounts." });
       return;
     }
     setSaving(true);
-    setStatus(null);
+    setNotice(null);
     try {
-      await savePriceList(list, next, auth.currentUser?.email);
-      setStatus({ kind: "ok", text: `${LABELS[list]} prices saved.` });
+      await saveCatalogueField("price", changes, auth.currentUser?.email);
+      setNotice({ kind: "ok", text: "Prices saved." });
     } catch (err) {
       console.error("[admin/prices] save failed:", err);
-      setStatus({ kind: "error", text: "Couldn't save. Please try again." });
+      setNotice({ kind: "error", text: "Couldn't save. Please try again." });
     } finally {
       setSaving(false);
     }
   };
 
+  if (status === "loading") return <p className="text-sm text-stone-500">Loading…</p>;
+  if (status === "error") return <p className="text-sm text-red-600">Couldn&apos;t load prices.</p>;
+  if (status === "missing") {
+    return (
+      <div>
+        <h1 className={`${merriweather.className} mb-4 text-2xl font-bold text-stone-900`}>Prices</h1>
+        <p className="text-sm text-stone-600">
+          Prices are edited with the hairstyles now.{" "}
+          <Link href="/admin/services" className="underline">
+            Set up hairstyles
+          </Link>{" "}
+          first.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div>
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h1 className={`${merriweather.className} text-2xl font-bold text-stone-900`}>Prices</h1>
         <input
           type="search"
           placeholder="Search services…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="w-64 rounded-md border border-stone-300 px-3 py-2 text-sm"
+          className="w-full rounded-md border border-stone-300 px-3 py-2 text-sm sm:w-64"
         />
       </div>
 
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
-        <div className="inline-flex rounded-md border border-stone-300 bg-white p-1" role="tablist">
-          {PRICE_LISTS.map((id) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={list === id}
-              disabled={dirty && list !== id}
-              title={dirty && list !== id ? "Save or discard changes first" : undefined}
-              onClick={() => setList(id)}
-              className={`rounded px-4 py-1.5 text-sm font-medium transition-colors disabled:opacity-40 ${
-                list === id ? "bg-stone-900 text-white" : "text-stone-600 hover:bg-stone-100"
-              }`}
-            >
-              {LABELS[id]}
-            </button>
-          ))}
-        </div>
+      <p className="mb-6 text-sm text-stone-500">
+        Changes apply to new bookings as soon as they&apos;re saved; existing bookings keep the price they were made at.
+      </p>
 
-        <div className="flex items-center gap-3">
-          {status && (
-            <span className={`text-sm ${status.kind === "error" ? "text-red-600" : "text-green-700"}`}>
-              {status.text}
-            </span>
-          )}
+      {CATEGORIES.map((category) => {
+        const inCategory = visible.filter((look) => look.category === category.id);
+        if (inCategory.length === 0) return null;
+        return (
+          <section key={category.id} className="mb-8">
+            <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-stone-500">{category.label}</h2>
+            <ul className="divide-y divide-stone-100 overflow-hidden rounded-lg border border-stone-200 bg-white">
+              {inCategory.flatMap((look) =>
+                look.options.map((o) => {
+                  const value = draft[o.itemId] ?? "";
+                  const bad = invalid.has(o.itemId);
+                  const changed = o.itemId in changes;
+                  return (
+                    <li key={o.itemId} className="flex items-center justify-between gap-3 px-4 py-2">
+                      <span className={`min-w-0 text-sm ${o.active ? "text-stone-900" : "text-stone-400"}`}>
+                        {o.name}
+                        {!o.active && <span className="ml-2 text-xs">(hidden)</span>}
+                      </span>
+                      <div className="relative w-32 shrink-0">
+                        <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-stone-400">₦</span>
+                        <input
+                          inputMode="numeric"
+                          aria-label={`Price for ${o.name}`}
+                          value={value}
+                          onChange={(e) => setDraft((d) => ({ ...d, [o.itemId]: e.target.value }))}
+                          className={`w-full rounded-md border py-1.5 pl-6 pr-2 text-base tabular-nums sm:text-sm ${
+                            bad ? "border-red-400 bg-red-50" : changed ? "border-amber-400 bg-amber-50" : "border-stone-300"
+                          }`}
+                        />
+                      </div>
+                    </li>
+                  );
+                })
+              )}
+            </ul>
+          </section>
+        );
+      })}
+
+      <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] -mx-4 flex items-center justify-between gap-3 border-t border-stone-200 bg-stone-100/95 px-4 py-3 backdrop-blur md:bottom-0 md:mx-0 md:px-0">
+        <p className={`text-sm ${notice?.kind === "error" ? "text-red-600" : "text-green-700"}`} role="status">
+          {notice?.text ?? (dirty ? `${Object.keys(changes).length} unsaved` : "")}
+        </p>
+        <div className="flex gap-2">
           <Button
             type="button"
             variant="outline"
+            className="h-11"
             disabled={!dirty || saving}
-            onClick={() => setDraft(Object.fromEntries(Object.entries(saved ?? {}).map(([t, p]) => [t, String(p)])))}
+            onClick={() => setDraft(Object.fromEntries(Object.entries(saved).map(([id, p]) => [id, String(p)])))}
           >
             Discard
           </Button>
-          <Button type="button" disabled={!dirty || saving} onClick={handleSave}>
+          <Button type="button" className="h-11 px-6" disabled={!dirty || saving} onClick={handleSave}>
             {saving ? "Saving…" : "Save prices"}
           </Button>
         </div>
       </div>
-
-      <p className="mb-6 text-sm text-stone-500">
-        Leave a box empty to use the default price. Changes apply to new bookings on the {LABELS[list]} as soon as
-        they&apos;re saved; existing bookings keep the price they were made at.
-      </p>
-
-      {saved === null && !status && <p className="text-sm text-stone-500">Loading…</p>}
-
-      {saved !== null &&
-        CATEGORIES.map((category) => {
-          const rows = visible.filter((s) => s.category === category);
-          if (rows.length === 0) return null;
-          return (
-            <section key={category} className="mb-8">
-              <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-stone-500">{category}</h2>
-              <div className="overflow-hidden rounded-lg border border-stone-200 bg-white">
-                <table className="w-full text-sm">
-                  <thead className="bg-stone-50 text-left text-stone-500">
-                    <tr>
-                      <th className="px-4 py-2 font-medium">Service</th>
-                      <th className="w-32 px-4 py-2 font-medium">Default</th>
-                      <th className="w-44 px-4 py-2 font-medium">{LABELS[list]} price</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((s) => {
-                      const value = draft[s.title] ?? "";
-                      const bad = invalid.has(s.title);
-                      const changed = s.title in next;
-                      return (
-                        <tr key={s.title} className="border-t border-stone-100">
-                          <td className="px-4 py-2 text-stone-900">{s.title.trim()}</td>
-                          <td className="px-4 py-2 tabular-nums text-stone-500">{ngn(s.price)}</td>
-                          <td className="px-4 py-2">
-                            <div className="relative">
-                              <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-stone-400">
-                                ₦
-                              </span>
-                              <input
-                                inputMode="numeric"
-                                aria-label={`${LABELS[list]} price for ${s.title.trim()}`}
-                                placeholder={String(s.price)}
-                                value={value}
-                                onChange={(e) => setDraft((d) => ({ ...d, [s.title]: e.target.value }))}
-                                className={`w-full rounded-md border py-1.5 pl-6 pr-2 tabular-nums ${
-                                  bad
-                                    ? "border-red-400 bg-red-50"
-                                    : changed
-                                      ? "border-amber-400 bg-amber-50"
-                                      : "border-stone-300"
-                                }`}
-                              />
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          );
-        })}
     </div>
   );
-}
-
-function sortKeys(obj) {
-  return Object.fromEntries(Object.entries(obj).sort(([a], [b]) => a.localeCompare(b)));
 }

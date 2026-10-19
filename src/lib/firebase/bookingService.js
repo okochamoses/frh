@@ -73,16 +73,14 @@ async function call(name, payload, fallback) {
  * @param {string} params.startTime                 ISO datetime string
  * @param {{firstName: string, mobileNumber: string, email?: string|null}} [params.guest]
  * @param {string} [params.notes]
- * @param {"v1"|"v2"} [params.priceList]  Which site's price list the server prices from.
  * @returns {Promise<{bookingId: string, startTime: string, endTime: string, totalAmount: number}>}
  */
-export async function createBooking({ services, startTime, guest, notes, priceList = "v1" }) {
+export async function createBooking({ services, startTime, guest, notes }) {
   return call(
     "createBooking",
     {
       serviceTitles: services.map((s) => s.title),
       startTime,
-      priceList,
       ...(guest ? { guest } : {}),
       ...(notes?.trim() ? { notes: notes.trim() } : {}),
     },

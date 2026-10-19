@@ -10,7 +10,7 @@ import {
   searchLooks,
   suggestionFor,
 } from "@/lib/booking/catalogue";
-import { useCatalogueVersion } from "@/lib/booking/usePriceList";
+import { useCatalogueVersion } from "@/lib/booking/useCatalogue";
 import { formatDuration, naira, shortDate, fromInstant } from "@/lib/booking/schedule";
 import { sinceLabel } from "@/lib/booking/rebook";
 import { whatsappUrl } from "@/lib/booking/calendarLinks";
@@ -362,7 +362,7 @@ export default function ServicesStep({
   stickyTop = "top-16",
   surface = "public",
 }) {
-  useCatalogueVersion(); // re-render when the salon changes a price
+  useCatalogueVersion(); // re-render when the salon edits the menu
   // A search typed earlier (or restored) must not hide behind the icon.
   const [searchOpen, setSearchOpen] = useState(() => Boolean(query.trim()));
   const searchRef = useRef(null);

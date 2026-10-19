@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 /**
- * Copies the service catalogue into the Cloud Functions bundle.
+ * Copies the catalogue snapshot into the Cloud Functions bundle.
  *
- * The client app owns `src/data/services.json`, but a functions deploy
- * only uploads the `functions/` directory — so the server needs its own copy to
- * price and validate bookings without trusting the browser.
+ * The live catalogue is the `catalogue/services` Firestore document, which the
+ * server prices from. `src/data/services.json` is its build-time snapshot
+ * (scripts/pull-catalogue.mjs), and a functions deploy only uploads the
+ * `functions/` directory — so the server carries its own copy to fall back on
+ * until the catalogue has been set up.
  *
  * Runs automatically from `firebase.json`'s functions predeploy hook; run it by
  * hand with `npm run sync:services` after editing the catalogue.
@@ -30,8 +32,8 @@ if (!Array.isArray(services) || services.length === 0) {
 const bookable = services.filter((s) => !s.header && s.title);
 const titles = new Set(bookable.map((s) => s.title));
 if (titles.size !== bookable.length) {
-  // `title` is the catalogue key — SKU and Service ID are unreliable — so a
-  // duplicate would silently make one of the two services unbookable.
+  // `title` is the booking key, so a duplicate would silently make one of the
+  // two services unbookable.
   throw new Error("Duplicate service titles in the catalogue; titles must be unique.");
 }
 

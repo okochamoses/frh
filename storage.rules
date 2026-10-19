@@ -1,0 +1,28 @@
+rules_version = '2';
+
+// Service photos, uploaded from /admin/services and shown on every page that
+// lists the menu. Anyone can read one — the site links to them by their plain
+// public URL — and only an admin can add one: the same `admins/{email}` check
+// as firestore.rules, read across from Firestore.
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isAdmin() {
+      return request.auth != null
+          && request.auth.token.email != null
+          && request.auth.token.email_verified == true
+          && firestore.exists(/databases/(default)/documents/admins/$(request.auth.token.email.lower()));
+    }
+
+    match /services/{lookId}/{stamp}/{file} {
+      allow read: if true;
+      // Photos are resized in the browser first; 5 MB is generous for the
+      // largest (1600px) and stops anything that skipped that.
+      allow create: if isAdmin()
+                    && request.resource.size < 5 * 1024 * 1024
+                    && request.resource.contentType.matches('image/(webp|jpeg)');
+      // A replaced photo is uploaded under a new stamp, so nothing overwrites
+      // or deletes one in place.
+      allow update, delete: if false;
+    }
+  }
+}

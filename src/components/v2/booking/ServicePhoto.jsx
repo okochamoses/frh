@@ -4,10 +4,14 @@ import { forwardRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import imageLoader from "@/lib/imageLoader";
 import variants from "@/lib/imageVariants.json";
+import { UPLOAD_WIDTHS, isUploadedImage } from "@/lib/uploadedImages";
 
-/** A `srcSet` over the pre-rendered widths of a local photo; remote ones get none. */
+/**
+ * A `srcSet` over the pre-rendered widths of a local photo, or the uploaded
+ * widths of one the salon added from the admin; other remote ones get none.
+ */
 function srcSetFor(src) {
-  const widths = variants[src];
+  const widths = variants[src] ?? (isUploadedImage(src) ? UPLOAD_WIDTHS : null);
   if (!widths) return undefined;
   return widths.map((w) => `${imageLoader({ src, width: w })} ${w}w`).join(", ");
 }

@@ -73,17 +73,33 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // ── Price lists ───────────────────────────────────────────────────────────
-    // One document per site (`v1`, `v2`), each `{prices: {title: naira}}`,
-    // edited from /admin/prices. Prices are public — every site shows them —
-    // but only an admin can change one. The server reads the same document to
-    // price a booking, so the browser still never names its own price.
+    // ── Service catalogue ─────────────────────────────────────────────────────
+    // One document, `catalogue/services`, shaped `{items: {id: item}}` and
+    // edited from /admin/services. The menu is public — every page shows it —
+    // but only an admin can change it, and nobody can delete it: a style comes
+    // off the menu by `active: false`, so past bookings still resolve. The
+    // booking callables price from this same document, so the browser never
+    // names its own price.
+    //
+    // Rules can't loop over a map, so individual items are not validated here;
+    // the admin page validates them before writing, and the server skips any
+    // item it can't price (functions/lib/serviceCatalogue.js).
+    match /catalogue/{docId} {
+      allow read: if docId == 'services';
+      allow create, update: if isAdmin()
+                            && docId == 'services'
+                            && request.resource.data.keys().hasOnly(['items', 'updatedAt', 'updatedBy'])
+                            && request.resource.data.items is map;
+      allow delete: if false;
+    }
+
+    // ── Legacy price lists ────────────────────────────────────────────────────
+    // Superseded by the catalogue above. Still readable so the one-time
+    // catalogue set-up can carry any price edits across; nothing writes them.
+    // Delete this block once the catalogue is set up in production.
     match /price_lists/{list} {
       allow read: if list in ['v1', 'v2'];
-      allow write: if isAdmin()
-                   && list in ['v1', 'v2']
-                   && request.resource.data.keys().hasOnly(['prices', 'updatedAt', 'updatedBy'])
-                   && request.resource.data.prices is map;
+      allow write: if false;
     }
 
     // ── Bookings ──────────────────────────────────────────────────────────────

@@ -27,8 +27,8 @@ const BASE_URL = process.env.E2E_BASE_URL || DEFAULT_URL;
 
 const emulatorCommand =
   TARGET === "export"
-    ? "npx firebase emulators:start --only auth,firestore,functions,hosting --project demo-flourish --config firebase.e2e.json"
-    : "npx firebase emulators:start --only auth,firestore,functions --project demo-flourish";
+    ? "npx firebase emulators:start --only auth,firestore,functions,storage,hosting --project demo-flourish --config firebase.e2e.json"
+    : "npx firebase emulators:start --only auth,firestore,functions,storage --project demo-flourish";
 
 // In export mode the Hosting emulator serves the app, so there is no dev server.
 const appServer =

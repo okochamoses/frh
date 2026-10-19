@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarDays, LogOut, Share, Tag, Users, X } from "lucide-react";
+import { CalendarDays, LogOut, Scissors, Share, Tag, Users, X } from "lucide-react";
 import { merriweather } from "@/app/fonts";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,10 +13,11 @@ import {
   signOutAdmin,
   subscribeAdminSession,
 } from "@/lib/firebase/adminService";
-import { V2PriceSync } from "@/lib/booking/usePriceList";
+import { CatalogueSync } from "@/lib/booking/useCatalogue";
 
 const NAV = [
   { href: "/admin/bookings", label: "Bookings", icon: CalendarDays },
+  { href: "/admin/services", label: "Hairstyles", icon: Scissors },
   { href: "/admin/customers", label: "Customers", icon: Users },
   { href: "/admin/prices", label: "Prices", icon: Tag },
 ];
@@ -180,8 +181,8 @@ export default function AdminShell({ children }) {
         </div>
       </header>
 
-      {/* Walk-ins are priced from the v2 list; keep the grid showing it. */}
-      <V2PriceSync />
+      {/* The walk-in desk books from the live menu; keep it current. */}
+      <CatalogueSync />
       <main className="mx-auto max-w-6xl px-4 pb-[calc(5rem+env(safe-area-inset-bottom))] pt-6 md:px-6 md:py-8">
         <InstallHint />
         {children}

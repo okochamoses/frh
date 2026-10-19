@@ -5,7 +5,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { LOOK_BY_ID, categoryLabel, suggestionFor } from "@/lib/booking/catalogue";
-import { useCatalogueVersion } from "@/lib/booking/usePriceList";
+import { useCatalogueVersion } from "@/lib/booking/useCatalogue";
 import { depositPctForTitle } from "@/lib/booking/deposits";
 import { formatDuration, naira } from "@/lib/booking/schedule";
 import ServicePhoto from "./ServicePhoto";
@@ -22,7 +22,7 @@ function durationRange(look) {
  * chosen, so the grid never has to show three near-identical cards.
  */
 export default function ServiceSheet({ lookId, selected, onClose, onApply }) {
-  useCatalogueVersion(); // re-render when the salon changes a price
+  useCatalogueVersion(); // re-render when the salon edits the menu
   const look = lookId ? LOOK_BY_ID.get(lookId) : null;
   const chosen = look ? look.options.find((o) => selected.includes(o.title)) : null;
   const [picked, setPicked] = useState(null);
