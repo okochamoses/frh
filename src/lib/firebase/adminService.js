@@ -11,8 +11,10 @@
 import {
   GoogleAuthProvider,
   browserPopupRedirectResolver,
+  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
 } from "firebase/auth";
 import { collection, doc, getDoc, onSnapshot } from "firebase/firestore";
@@ -22,22 +24,28 @@ import { watInstant } from "@/lib/booking/schedule";
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: "select_account" });
 
+/** Throws when the check itself fails (no connection), as opposed to answering "no". */
 async function isAdminEmail(email) {
   if (!email) return false;
   try {
     const snap = await getDoc(doc(db, "admins", email.toLowerCase()));
     return snap.exists();
-  } catch {
+  } catch (err) {
     // firestore.rules only lets a user read their own admins doc, so a
     // permission-denied here just means they aren't one.
-    return false;
+    if (err?.code === "permission-denied") return false;
+    throw err;
   }
 }
 
 /**
  * Subscribes to the admin session. `onChange` is called with
- * `{ status: "signed-out" | "checking" | "not-admin" | "admin", user }`,
+ * `{ status: "signed-out" | "checking" | "not-admin" | "admin" | "offline", user }`,
  * once immediately and again on every sign-in / sign-out.
+ *
+ * "offline" means the admin check couldn't reach Firestore — the installed
+ * app can open without a signal, and calling that "not authorised" would
+ * invite a real admin to sign out.
  */
 export function subscribeAdminSession(onChange) {
   return onAuthStateChanged(auth, async (user) => {
@@ -46,13 +54,45 @@ export function subscribeAdminSession(onChange) {
       return;
     }
     onChange({ status: "checking", user });
-    const admin = await isAdminEmail(user.email);
-    onChange({ status: admin ? "admin" : "not-admin", user });
+    try {
+      const admin = await isAdminEmail(user.email);
+      onChange({ status: admin ? "admin" : "not-admin", user });
+    } catch (err) {
+      console.error("[admin] couldn't check admin access:", err);
+      onChange({ status: "offline", user });
+    }
   });
 }
 
+/** True when the admin is running as an installed app rather than in a browser tab. */
+export function isInstalledApp() {
+  if (typeof window === "undefined") return false;
+  return window.matchMedia?.("(display-mode: standalone)").matches || window.navigator.standalone === true;
+}
+
+/**
+ * Google sign-in. A popup in a browser tab; a full-page redirect in the
+ * installed app, because an iOS home-screen app opens the popup in a separate
+ * browser that never hands the result back. The redirect works there only
+ * because the production authDomain is the site's own domain, so the
+ * `/__/auth/handler` round trip stays same-origin.
+ */
 export async function signInAdminWithGoogle() {
+  if (isInstalledApp()) {
+    await signInWithRedirect(auth, googleProvider, browserPopupRedirectResolver);
+    return;
+  }
   await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
+}
+
+/**
+ * Finishes a redirect sign-in after the page comes back from Google. `auth`
+ * is created without a popup/redirect resolver (config.js), so nothing
+ * completes the redirect unless this runs. Resolves to null when there was no
+ * redirect to finish.
+ */
+export async function completeAdminRedirect() {
+  return getRedirectResult(auth, browserPopupRedirectResolver);
 }
 
 export async function signOutAdmin() {
