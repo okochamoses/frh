@@ -15,7 +15,7 @@
  * Percentages are the salon's.
  */
 const RULES = [
-  { pct: 70, titles: [/^micro twists$/i, /^sister locs/i] },
+  { pct: 70, titles: [/^micro twists$/i, /^sister locs/i, /^interlock \/ starter locs - sister\/nano$/i] },
   {
     pct: 50,
     titles: [
