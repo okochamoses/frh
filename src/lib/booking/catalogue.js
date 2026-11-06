@@ -53,6 +53,7 @@ export const CATEGORIES = [
   { id: "Hairstyling (Protective and Everyday Styles)", slug: "styling", label: "Everyday styles", keywords: "style updo ponytail puff cornrow" },
   { id: "Treatments, Hair Care & Washing", slug: "treatments", label: "Wash & care", keywords: "wash treatment condition care trim" },
   { id: "Locs Hairstyling", slug: "locs", label: "Locs", keywords: "loc dread retwist relock" },
+  { id: "Extensions", slug: "extensions", label: "Extensions", keywords: "extension kinky attachment crochet french curls added hair" },
   { id: "Take-down", slug: "take-down", label: "Take-down", keywords: "take down remove loosen loosening" },
   { id: "Bridal Hair", slug: "bridal", label: "Bridal", keywords: "wedding bride bridal" },
   { id: "Manicure", slug: "nails", label: "Nails", keywords: "nail manicure pedicure toe acrylic gel" },
@@ -77,6 +78,7 @@ const CATEGORY_REBOOK_DAYS = {
   "Hairstyling (Protective and Everyday Styles)": 14,
   "Treatments, Hair Care & Washing": 14,
   "Locs Hairstyling": 35,
+  Extensions: 35,
   "Take-down": null, // a follow-up in itself, never a routine
   "Bridal Hair": null,
   Manicure: 21,
