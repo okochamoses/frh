@@ -75,11 +75,3 @@ export async function saveCatalogueItems(items, adminEmail) {
   const pairs = items.flatMap((item) => [new FieldPath("items", item.id), stored(item)]);
   await updateDoc(catalogueRef(), ...pairs, "updatedAt", serverTimestamp(), "updatedBy", adminEmail ?? null);
 }
-
-/** Writes one field on several items — the prices grid's bulk save. */
-export async function saveCatalogueField(field, valuesById, adminEmail) {
-  const entries = Object.entries(valuesById);
-  if (entries.length === 0) return;
-  const pairs = entries.flatMap(([id, value]) => [new FieldPath("items", id, field), value]);
-  await updateDoc(catalogueRef(), ...pairs, "updatedAt", serverTimestamp(), "updatedBy", adminEmail ?? null);
-}
