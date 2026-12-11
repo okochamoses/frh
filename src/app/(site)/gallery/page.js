@@ -43,58 +43,34 @@ export const metadata = {
  */
 const WORK = [
   {
-    src: "/gallery/IMG_7537.webp",
-    alt: "Mini twists sectioned by hand, finished and photographed in the salon",
-    width: 1280,
-    height: 1707,
-  },
-  {
-    src: "/gallery/IMG_6938.webp",
-    alt: "A client's natural 4C hair after a wash, conditioning and detangle",
-    width: 1071,
-    height: 1428,
-  },
-  {
-    src: "/gallery/salon.webp",
-    alt: "A finished protective style seen from the back, showing the parting",
+    src: "/gallery/img_2.webp",
+    alt: "Zigzag cornrows with laid edges on natural hair, seen from above",
     width: 1086,
     height: 1448,
   },
   {
-    src: "/gallery/IMG_7317.webp",
-    alt: "A client during a consultation, hair sectioned for a scalp check",
-    width: 1071,
-    height: 1428,
+    src: "/gallery/img_3.webp",
+    alt: "Sectioned afro puffs on natural 4C hair, finished with gold hair cuffs",
+    width: 1086,
+    height: 1448,
+  },
+  {
+    src: "/gallery/salon.webp",
+    alt: "The salon floor in Isolo: styling chairs in front of lit arched mirrors",
+    width: 1086,
+    height: 1448,
   },
   {
     src: "/gallery/img_1.webp",
-    alt: "Natural hair braids finished without tension on the hairline",
+    alt: "Straight-back cornrows on a client's natural hair, seen from the side",
     width: 1086,
     height: 1449,
   },
   {
     src: "/gallery/IMG_6324.webp",
-    alt: "A twist-out worn loose, showing definition through the ends",
+    alt: "A row of styling chairs and arched mirrors along the salon wall",
     width: 756,
     height: 1008,
-  },
-  {
-    src: "/gallery/img_2.webp",
-    alt: "An updo set on natural 4C hair, photographed in the salon",
-    width: 1086,
-    height: 1448,
-  },
-  {
-    src: "/gallery/IMG_6327.webp",
-    alt: "Close detail of a parting, showing an even, unpulled hairline",
-    width: 756,
-    height: 1008,
-  },
-  {
-    src: "/gallery/img_3.webp",
-    alt: "A protective style finished and styled for wearing out",
-    width: 1086,
-    height: 1448,
   },
 ];
 

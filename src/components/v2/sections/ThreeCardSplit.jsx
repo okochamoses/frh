@@ -23,7 +23,7 @@ const TRACKS = [
     kicker: "Our work",
     title: "Gallery",
     body: "Real results from our chairs, so you can see a style before you book it.",
-    image: "/gallery/IMG_7317.webp",
+    image: "/gallery/img_1.webp",
     alt: "Client's finished cornrows, photographed in the Flourish Roots salon",
     href: "/gallery",
   },
