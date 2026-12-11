@@ -24,6 +24,10 @@ const {
     getUnremindedBookingsInWindow,
     getBookingsInWindow,
     claimAdminDigest,
+    claimAdminReminder,
+    clearAdminReminder,
+    claimAdminMorningPush,
+    releaseAdminMorningPush,
     isAdminEmail,
     findVerifiedAccount,
     linkWalkInBookings,
@@ -34,6 +38,14 @@ const {validateSlot, validateWalkInSlot} = require("./lib/bookingRules");
 const {lookup} = require("./lib/serviceCatalogue");
 const {parseGuest, MAX_UPCOMING_PER_GUEST} = require("./lib/guest");
 const {parseNotes} = require("./lib/notes");
+const {saveAdminPushToken, deleteAdminPushToken, sendAdminPush} = require("./lib/adminPush");
+const {
+    newBookingPush,
+    cancelledPush,
+    rescheduledPush,
+    arrivingPush,
+    morningSummaryPush,
+} = require("./lib/adminPushMessages");
 
 const MAIL_SECRETS = ["SMTP_USER", "SMTP_PASS"];
 
@@ -247,12 +259,20 @@ exports.onBookingCreated = onDocumentCreated(
 
         // A guest who booked with only a phone number has no email. The salon
         // confirms with them by phone; the owner notification still goes out.
-        const [clientResult, ownerResult] = await Promise.allSettled([
+        // A walk-in was typed at the desk, so the desk needs no ping about it.
+        const [clientResult, ownerResult, pushResult] = await Promise.allSettled([
             booking.userEmail ?
                 mailService.sendBookingConfirmation({to: booking.userEmail, booking: bookingWithUrls}) :
                 Promise.resolve("skipped"),
             mailService.sendOwnerNotification(bookingWithUrls),
+            booking.channel === "walk-in" ?
+                Promise.resolve("walk-in") :
+                sendAdminPush(newBookingPush(booking, bookingId)),
         ]);
+
+        if (pushResult.status === "rejected") {
+            logger.error("Failed to send admin push for new booking", {bookingId, error: pushResult.reason});
+        }
 
         if (!booking.userEmail) {
             logger.info("No client email on booking; confirmation left to the salon", {bookingId});
@@ -601,6 +621,66 @@ exports.adminCreateBooking = onCall(
     }
 );
 
+// ── Admin push notifications ──────────────────────────────────────────────────
+//
+// The installed admin app registers each phone it runs on; the booking
+// functions above and the 15-minute scheduler below send to them
+// (`lib/adminPush.js`). Only admins can register, and a device stops receiving
+// as soon as its admin leaves the `admins` list.
+
+function requirePushToken(request) {
+    const {token} = request.data ?? {};
+    if (typeof token !== "string" || token.length < 20 || token.length > 4096) {
+        throw new HttpsError("invalid-argument", "No notification token.");
+    }
+    return token;
+}
+
+exports.registerAdminPushToken = onCall(
+    {cors: true},
+    async (request) => {
+        const {uid, email} = await requireAdminCaller(request);
+        const token = requirePushToken(request);
+        const {userAgent} = request.data;
+        await saveAdminPushToken({
+            token,
+            email,
+            uid,
+            userAgent: typeof userAgent === "string" ? userAgent.slice(0, 300) : null,
+        });
+        logger.info("Admin push device registered", {email});
+        return {ok: true};
+    }
+);
+
+exports.unregisterAdminPushToken = onCall(
+    {cors: true},
+    async (request) => {
+        await requireAdminCaller(request);
+        await deleteAdminPushToken(requirePushToken(request));
+        return {ok: true};
+    }
+);
+
+/** A notification to the caller's own devices, to prove the chain works. */
+exports.sendAdminTestPush = onCall(
+    {cors: true},
+    async (request) => {
+        const {email} = await requireAdminCaller(request);
+        try {
+            return await sendAdminPush({
+                title: "Notifications are on",
+                body: "You'll hear about new bookings, changes, arrivals an hour out, and today's list at 8am.",
+                tag: "test",
+                ttlSeconds: 5 * 60,
+            }, {email});
+        } catch (err) {
+            logger.error("[sendAdminTestPush] failed:", err);
+            throw new HttpsError("unavailable", "Couldn't send a test notification.");
+        }
+    }
+);
+
 exports.cancelBooking = onCall(
     {cors: true, secrets: [...MAIL_SECRETS, "BOOKING_SECRET"]},
     async (request) => {
@@ -623,11 +703,12 @@ exports.cancelBooking = onCall(
                 }) :
                 Promise.resolve("no client email"),
             mailService.sendOwnerBookingChanged({change: "cancelled", ...booking}),
+            sendAdminPush(cancelledPush(booking)),
         ]);
 
         results
             .filter((r) => r.status === "rejected")
-            .forEach((r) => logger.error("[cancelBooking] email failed:", r.reason));
+            .forEach((r) => logger.error("[cancelBooking] notification failed:", r.reason));
 
         return {bookingId, status: "cancelled"};
     }
@@ -680,11 +761,12 @@ exports.rescheduleBooking = onCall(
                 previousStartTime,
                 startTime: slot.start.toISOString(),
             }),
+            sendAdminPush(rescheduledPush({...booking, startTime: slot.start.toISOString()}, previousStartTime)),
         ]);
 
         results
             .filter((r) => r.status === "rejected")
-            .forEach((r) => logger.error("[rescheduleBooking] email failed:", r.reason));
+            .forEach((r) => logger.error("[rescheduleBooking] notification failed:", r.reason));
 
         return {
             bookingId,
@@ -1061,6 +1143,103 @@ async function runAdminDailyDigest({force = false} = {}) {
     return {sent: true, date: tomorrowKey, count: bookings.length};
 }
 
+// Today's bookings reach the salon's phones as one notification at this WAT
+// hour; the Firestore claim keeps it to one per day.
+const MORNING_PUSH_HOUR_WAT = 8;
+
+function watHour(date) {
+    return Number(date.toLocaleString("en-GB", {timeZone: "Africa/Lagos", hour: "2-digit", hour12: false}));
+}
+
+/**
+ * Pushes the day's bookings to the admin phones, once, in the 8am hour.
+ * A day with nothing booked sends nothing.
+ */
+async function runAdminMorningPush() {
+    const now = new Date();
+    if (watHour(now) !== MORNING_PUSH_HOUR_WAT) {
+        return {skipped: "outside morning hour"};
+    }
+
+    const todayKey = watDateKey(now);
+    if (!(await claimAdminMorningPush(todayKey))) {
+        return {skipped: "already sent", date: todayKey};
+    }
+
+    try {
+        // Padded for both `startTime` formats, then narrowed to the WAT day,
+        // exactly as the evening digest does.
+        const candidates = await getBookingsInWindow(
+            `${addDays(todayKey, -1)}T00:00:00`,
+            `${addDays(todayKey, 1)}T23:59:59Z`
+        );
+        const bookings = candidates
+            .filter((b) => {
+                const d = watDate(b.startTime);
+                return d && watDateKey(d) === todayKey;
+            })
+            .sort((a, b) => watDate(a.startTime) - watDate(b.startTime));
+
+        if (bookings.length === 0) {
+            return {sent: false, date: todayKey, count: 0};
+        }
+
+        await sendAdminPush(morningSummaryPush(bookings));
+        logger.info("[adminMorningPush] sent", {date: todayKey, count: bookings.length});
+        return {sent: true, date: todayKey, count: bookings.length};
+    } catch (err) {
+        await releaseAdminMorningPush(todayKey).catch((releaseErr) => {
+            logger.error("[adminMorningPush] failed to release claim:", releaseErr);
+        });
+        throw err;
+    }
+}
+
+/**
+ * Tells the salon's phones who is due in about an hour: the same 45-75 minute
+ * window as the client's reminder email, read from the same coarse query, but
+ * for every live booking — a guest who left only a phone number gets no email,
+ * and the salon still wants to know they are on their way.
+ */
+async function runAdminArrivalPushes(now) {
+    const candidates = await getBookingsInWindow(
+        new Date(now + COARSE_QUERY_LOWER_MS).toISOString(),
+        new Date(now + COARSE_QUERY_UPPER_MS).toISOString()
+    );
+
+    const due = candidates.filter((b) => {
+        if (b.adminReminderSent === true) return false;
+        const start = watDate(b.startTime);
+        if (!start) return false;
+        const msUntil = start.getTime() - now;
+        return msUntil >= REMINDER_WINDOW_MIN_MS && msUntil <= REMINDER_WINDOW_MAX_MS;
+    });
+
+    const results = await Promise.allSettled(
+        due.map(async (booking) => {
+            if (!(await claimAdminReminder(booking.id))) return {skipped: true};
+            try {
+                await sendAdminPush(arrivingPush(booking));
+            } catch (err) {
+                await clearAdminReminder(booking.id).catch((clearErr) => {
+                    logger.error(`[adminArrivalPush] failed to clear flag for ${booking.id}:`, clearErr);
+                });
+                throw Object.assign(err, {bookingId: booking.id});
+            }
+            return {sent: true};
+        })
+    );
+
+    const failed = results.filter((r) => r.status === "rejected");
+    failed.forEach((r) =>
+        logger.error(`[adminArrivalPush] failed for booking ${r.reason?.bookingId ?? "unknown"}:`, r.reason)
+    );
+    return {
+        sent: results.filter((r) => r.status === "fulfilled" && r.value.sent).length,
+        failed: failed.length,
+    };
+}
+
 exports.adminDailyDigest = onRequest(
     // `invoker: public` only opens the door; the `secure` header below is the lock.
     {cors: false, invoker: "public", secrets: [...MAIL_SECRETS, SCHEDULER_SECRET]},
@@ -1092,12 +1271,23 @@ exports.schedulerMessages = onRequest(
             return res.status(401).json({error: "Unauthorized"});
         }
 
-        const digest = await runAdminDailyDigest().catch((err) => {
-            logger.error("[schedulerMessages] admin digest failed:", err);
-            return {error: "digest failed"};
-        });
-
         const now = Date.now();
+
+        const [digest, morning, arrivals] = await Promise.all([
+            runAdminDailyDigest().catch((err) => {
+                logger.error("[schedulerMessages] admin digest failed:", err);
+                return {error: "digest failed"};
+            }),
+            runAdminMorningPush().catch((err) => {
+                logger.error("[schedulerMessages] morning push failed:", err);
+                return {error: "morning push failed"};
+            }),
+            runAdminArrivalPushes(now).catch((err) => {
+                logger.error("[schedulerMessages] arrival pushes failed:", err);
+                return {error: "arrival pushes failed"};
+            }),
+        ]);
+        const adminPush = {morning, arrivals};
         const coarseStart = new Date(now + COARSE_QUERY_LOWER_MS).toISOString();
         const coarseEnd = new Date(now + COARSE_QUERY_UPPER_MS).toISOString();
 
@@ -1136,7 +1326,7 @@ exports.schedulerMessages = onRequest(
         }
 
         if (withEmail.length === 0) {
-            return res.json({sent: 0, digest});
+            return res.json({sent: 0, digest, adminPush});
         }
 
         const results = await Promise.allSettled(
@@ -1186,7 +1376,7 @@ exports.schedulerMessages = onRequest(
             )
         );
 
-        return res.json({sent, failed: failed.length, digest});
+        return res.json({sent, failed: failed.length, digest, adminPush});
     }
 );
 

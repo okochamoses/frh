@@ -12,6 +12,9 @@
  * straight through. Admin data must always be live or visibly absent, never a
  * stale copy from this cache.
  *
+ * It also draws the salon's push notifications (functions/lib/adminPush.js)
+ * and opens the dashboard when one is tapped.
+ *
  * Bump VERSION to drop every cache an older worker left behind.
  */
 
@@ -79,6 +82,61 @@ self.addEventListener("message", (event) => {
         })
       )
     )
+  );
+});
+
+/**
+ * FCM delivers the message as JSON with the fields the server sent under
+ * `data`. The server sends data only, so the notification is always drawn
+ * here; a push that shows nothing would also cost the app its permission on
+ * iOS, so even an unreadable one shows something.
+ */
+self.addEventListener("push", (event) => {
+  let payload = {};
+  try {
+    payload = event.data?.json() ?? {};
+  } catch {
+    // Not JSON: fall through to the generic notification.
+  }
+  const data = payload.data ?? {};
+  const title = data.title || payload.notification?.title || "Flourish Roots Admin";
+
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body: data.body || payload.notification?.body || "Open the dashboard for details.",
+      icon: "/admin/icons/icon-192.png",
+      badge: "/admin/icons/icon-192.png",
+      // A newer push about the same booking replaces the older one, and still
+      // buzzes.
+      tag: data.tag || undefined,
+      renotify: Boolean(data.tag),
+      data: { url: data.url || FALLBACK },
+    })
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+
+  let target = new URL(FALLBACK, self.location.origin);
+  try {
+    const url = new URL(event.notification.data?.url || FALLBACK, self.location.origin);
+    if (url.origin === self.location.origin && url.pathname.startsWith("/admin/")) target = url;
+  } catch {
+    // Keep the fallback.
+  }
+
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const open = windows.find((client) => new URL(client.url).pathname.startsWith("/admin"));
+      if (open) {
+        await open.focus();
+        if (open.url !== target.href && "navigate" in open) await open.navigate(target.href).catch(() => {});
+        return;
+      }
+      await self.clients.openWindow(target.href);
+    })()
   );
 });
 

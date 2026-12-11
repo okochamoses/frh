@@ -90,14 +90,16 @@ async function cancelBooking(id) {
 }
 
 /**
- * Moves a booking. `reminderSent` resets because the old reminder window no
- * longer applies — otherwise a booking moved later would never be reminded.
+ * Moves a booking. Both reminder flags reset because the old reminder window
+ * no longer applies — otherwise a booking moved later would never be
+ * reminded, to the client or to the salon.
  */
 async function rescheduleBooking(id, {startTime, endTime}) {
     await db().collection("bookings").doc(id).update({
         startTime,
         endTime,
         reminderSent: false,
+        adminReminderSent: false,
         rescheduledAt: FieldValue.serverTimestamp(),
     });
 }
@@ -281,7 +283,49 @@ async function claimAdminDigest(dateKey) {
     });
 }
 
+/**
+ * Claims the salon's own "arriving in an hour" notification for booking `id`,
+ * the same way `claimReminder` claims the client's email. It is a separate
+ * flag because a guest with no email never gets that email, and the salon
+ * still wants to know they are on their way.
+ */
+async function claimAdminReminder(id) {
+    const ref = db().collection("bookings").doc(id);
+    return db().runTransaction(async (tx) => {
+        const doc = await tx.get(ref);
+        if (!doc.exists || doc.data().adminReminderSent === true) return false;
+        tx.update(ref, {adminReminderSent: true});
+        return true;
+    });
+}
+
+async function clearAdminReminder(id) {
+    await db().collection("bookings").doc(id).update({adminReminderSent: false});
+}
+
+/**
+ * Reserves the 8am summary notification for `dateKey` (the day it covers).
+ * Released again if the send fails, so the next 15-minute run can retry.
+ */
+async function claimAdminMorningPush(dateKey) {
+    const ref = db().collection("admin_morning_pushes").doc(dateKey);
+    return db().runTransaction(async (tx) => {
+        const doc = await tx.get(ref);
+        if (doc.exists) return false;
+        tx.set(ref, {sentAt: FieldValue.serverTimestamp()});
+        return true;
+    });
+}
+
+async function releaseAdminMorningPush(dateKey) {
+    await db().collection("admin_morning_pushes").doc(dateKey).delete();
+}
+
 module.exports = {
+    claimAdminReminder,
+    clearAdminReminder,
+    claimAdminMorningPush,
+    releaseAdminMorningPush,
     createBooking,
     reassignBookings,
     countUpcomingBookings,

@@ -281,6 +281,22 @@ export async function callFunction(name, data, idToken) {
   return {status: res.status, result: body.result, error: body.error};
 }
 
+/**
+ * Every document in a top-level collection, read with admin access (rules
+ * bypassed) — for collections only the functions write, such as
+ * `admin_push_outbox`, where the emulator records the pushes it would send.
+ */
+export async function listCollection(name) {
+  const res = await fetch(
+    `${FIRESTORE_EMULATOR}/v1/projects/${EMULATOR_PROJECT_ID}` +
+      `/databases/(default)/documents/${encodeURIComponent(name)}?pageSize=300`,
+    { headers: ADMIN_HEADERS }
+  );
+  if (!res.ok) throw new Error(`Failed to list ${name}: ${res.status}`);
+  const body = await res.json();
+  return (body.documents ?? []).map((doc) => ({ id: doc.name.split("/").pop(), ...unwrapFields(doc.fields ?? {}) }));
+}
+
 /** Reads a booking document with admin access (rules bypassed). */
 export async function readBooking(id) {
   const res = await fetch(
@@ -563,6 +579,7 @@ export async function seedReminderBooking({
   startTime,
   status = "pending",
   reminderSent = false,
+  channel = null,
 }) {
   const res = await fetch(
     `${FIRESTORE_EMULATOR}/v1/projects/${EMULATOR_PROJECT_ID}/databases/(default)/documents/bookings`,
@@ -578,6 +595,7 @@ export async function seedReminderBooking({
           startTime: { stringValue: startTime },
           status: { stringValue: status },
           reminderSent: { booleanValue: reminderSent },
+          ...(channel ? { channel: { stringValue: channel } } : {}),
         },
       }),
     }
@@ -622,6 +640,7 @@ const MAILDEV_SMTP_PORT = 1025;
 
 let maildevProcess = null;
 let maildevReadyPromise = null;
+let maildevStopping = null;
 
 async function maildevIsUp() {
   try {
@@ -640,6 +659,12 @@ async function maildevIsUp() {
  */
 export function ensureMailDevReady() {
   maildevReadyPromise ??= (async () => {
+    // A MailDev the previous spec file stopped can still answer for a moment;
+    // wait for it to go, or this would find it "up" and start nothing.
+    if (maildevStopping) {
+      await maildevStopping;
+      maildevStopping = null;
+    }
     if (await maildevIsUp()) return; // something is already serving MailDev's API
 
     const bin = path.join(process.cwd(), "node_modules", ".bin", "maildev");
@@ -667,12 +692,22 @@ export function ensureMailDevReady() {
   return maildevReadyPromise;
 }
 
-/** Stops the MailDev instance this process started, if any (a no-op if we only found one already running). */
+/**
+ * Stops the MailDev instance this process started, if any (a no-op if we only
+ * found one already running).
+ *
+ * Spec files share one worker, so the memoised ready promise is cleared too:
+ * otherwise the next file's `ensureMailDevReady` would return the promise that
+ * resolved for this one and never start MailDev again.
+ */
 export function stopMailDevIfStarted() {
   if (maildevProcess) {
-    maildevProcess.kill();
+    const proc = maildevProcess;
+    maildevStopping = new Promise((resolve) => proc.once("exit", resolve));
+    proc.kill();
     maildevProcess = null;
   }
+  maildevReadyPromise = null;
 }
 
 /** Deletes every message in the MailDev inbox. */

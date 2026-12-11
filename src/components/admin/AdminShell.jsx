@@ -14,6 +14,8 @@ import {
   subscribeAdminSession,
 } from "@/lib/firebase/adminService";
 import { CatalogueSync } from "@/lib/booking/useCatalogue";
+import { isIos } from "@/lib/firebase/adminPush";
+import { NotificationsButton, NotificationsHint, useAdminPush } from "@/components/admin/AdminNotifications";
 
 const NAV = [
   { href: "/admin/bookings", label: "Bookings", icon: CalendarDays },
@@ -37,6 +39,7 @@ export default function AdminShell({ children }) {
   // result to collect before "signed out" can be believed.
   const [finishingRedirect, setFinishingRedirect] = useState(true);
   const [signInError, setSignInError] = useState(null);
+  const push = useAdminPush(session.status === "admin");
 
   useEffect(() => subscribeAdminSession(setSession), []);
 
@@ -71,6 +74,12 @@ export default function AdminShell({ children }) {
         console.error("[admin] service worker registration failed:", err);
       });
   }, []);
+
+  // A signed-out phone must stop receiving the salon's bookings.
+  const handleSignOut = async () => {
+    if (push.state === "on") await push.turnOff();
+    await signOutAdmin();
+  };
 
   const handleSignIn = async () => {
     setSignInError(null);
@@ -162,21 +171,21 @@ export default function AdminShell({ children }) {
             ))}
           </nav>
 
-          <div className="hidden items-center gap-3 md:flex">
-            <span className="text-sm text-stone-500">{session.user?.email}</span>
-            <Button type="button" variant="outline" size="sm" onClick={() => signOutAdmin()}>
+          <div className="-mr-2 flex items-center gap-1 md:mr-0 md:gap-3">
+            <NotificationsButton push={push} />
+            <span className="hidden text-sm text-stone-500 md:inline">{session.user?.email}</span>
+            <Button type="button" variant="outline" size="sm" className="hidden md:inline-flex" onClick={handleSignOut}>
               Sign out
             </Button>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              aria-label={`Sign out ${session.user?.email ?? ""}`.trim()}
+              className="flex h-11 w-11 items-center justify-center rounded-md text-stone-500 hover:bg-stone-100 md:hidden"
+            >
+              <LogOut className="h-5 w-5" aria-hidden="true" />
+            </button>
           </div>
-
-          <button
-            type="button"
-            onClick={() => signOutAdmin()}
-            aria-label={`Sign out ${session.user?.email ?? ""}`.trim()}
-            className="-mr-2 flex h-11 w-11 items-center justify-center rounded-md text-stone-500 hover:bg-stone-100 md:hidden"
-          >
-            <LogOut className="h-5 w-5" aria-hidden="true" />
-          </button>
         </div>
       </header>
 
@@ -184,6 +193,7 @@ export default function AdminShell({ children }) {
       <CatalogueSync />
       <main className="mx-auto max-w-6xl px-4 pb-[calc(5rem+env(safe-area-inset-bottom))] pt-6 md:px-6 md:py-8">
         <InstallHint />
+        <NotificationsHint push={push} />
         {children}
       </main>
 
@@ -216,12 +226,6 @@ export default function AdminShell({ children }) {
 }
 
 const INSTALL_DISMISSED_KEY = "frh-admin-install-dismissed";
-
-function isIos() {
-  const ua = navigator.userAgent;
-  // iPadOS reports itself as a Mac; the touch points give it away.
-  return /iphone|ipad|ipod/i.test(ua) || (/macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
-}
 
 /**
  * A one-line nudge to install the dashboard, on a phone or tablet only and
