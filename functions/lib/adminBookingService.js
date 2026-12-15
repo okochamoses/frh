@@ -7,6 +7,41 @@ function db() {
     return getFirestore();
 }
 
+/**
+ * Still ahead of the salon: not cancelled, and not yet marked as a visit that
+ * happened ("completed") or one the client never came to ("no-show").
+ */
+function isLive(booking) {
+    return booking.status !== "cancelled" && booking.status !== "completed" && booking.status !== "no-show";
+}
+
+/**
+ * What the admin's attendance buttons write. "came" is the same `completed`
+ * the owner's email link sets, so a visit counts the same whichever way it
+ * was recorded; "pending" undoes either mark.
+ */
+const ATTENDANCE_STATUS = {"came": "completed", "no-show": "no-show", "pending": "pending"};
+
+async function setAttendance(id, attendance, adminEmail) {
+    const status = ATTENDANCE_STATUS[attendance];
+    await db().collection("bookings").doc(id).update({
+        status,
+        completedAt: status === "completed" ? FieldValue.serverTimestamp() : FieldValue.delete(),
+        attendanceMarkedAt: FieldValue.serverTimestamp(),
+        attendanceMarkedBy: adminEmail,
+    });
+    return status;
+}
+
+/** Notes a reminder the salon sent by hand, for the booking page to show. */
+async function recordManualReminder(id, adminEmail) {
+    await db().collection("bookings").doc(id).update({
+        lastReminderAt: FieldValue.serverTimestamp(),
+        lastReminderBy: adminEmail,
+        reminderCount: FieldValue.increment(1),
+    });
+}
+
 async function getBookingById(id) {
     const doc = await db().collection("bookings").doc(id).get();
     if (!doc.exists) return null;
@@ -63,10 +98,7 @@ async function getUnremindedBookingsInWindow(coarseStart, coarseEnd) {
 
     return snapshot.docs
         .map((d) => ({id: d.id, ...d.data()}))
-        .filter((b) =>
-            b.reminderSent !== true &&
-            b.status !== "completed" &&
-            b.status !== "cancelled");
+        .filter((b) => b.reminderSent !== true && isLive(b));
 }
 
 async function getBookingsInWindow(windowStart, windowEnd) {
@@ -79,7 +111,7 @@ async function getBookingsInWindow(windowStart, windowEnd) {
 
     return snapshot.docs
         .map((d) => ({id: d.id, ...d.data()}))
-        .filter((b) => b.status !== "cancelled" && b.status !== "completed");
+        .filter(isLive);
 }
 
 async function cancelBooking(id) {
@@ -259,7 +291,7 @@ async function countUpcomingBookings(field, value, nowIso) {
         .map((d) => d.data())
         .filter((b) => {
             const start = watDate(b.startTime);
-            return b.status !== "cancelled" && b.status !== "completed" && !!start && !!now && start > now;
+            return isLive(b) && !!start && !!now && start > now;
         })
         .length;
 }
@@ -322,6 +354,9 @@ async function releaseAdminMorningPush(dateKey) {
 }
 
 module.exports = {
+    ATTENDANCE_STATUS,
+    setAttendance,
+    recordManualReminder,
     claimAdminReminder,
     clearAdminReminder,
     claimAdminMorningPush,

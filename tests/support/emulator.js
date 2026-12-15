@@ -580,6 +580,7 @@ export async function seedReminderBooking({
   status = "pending",
   reminderSent = false,
   channel = null,
+  mobileNumber = null,
 }) {
   const res = await fetch(
     `${FIRESTORE_EMULATOR}/v1/projects/${EMULATOR_PROJECT_ID}/databases/(default)/documents/bookings`,
@@ -589,7 +590,8 @@ export async function seedReminderBooking({
       body: JSON.stringify({
         fields: {
           userId: { stringValue: "guest" },
-          userEmail: { stringValue: email },
+          ...(email ? { userEmail: { stringValue: email } } : {}),
+          ...(mobileNumber ? { userMobileNumber: { stringValue: mobileNumber } } : {}),
           userFirstName: { stringValue: firstName },
           servicesText: { stringValue: "Barrel Twist" },
           startTime: { stringValue: startTime },

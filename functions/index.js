@@ -28,6 +28,9 @@ const {
     clearAdminReminder,
     claimAdminMorningPush,
     releaseAdminMorningPush,
+    ATTENDANCE_STATUS,
+    setAttendance,
+    recordManualReminder,
     isAdminEmail,
     findVerifiedAccount,
     linkWalkInBookings,
@@ -678,6 +681,100 @@ exports.sendAdminTestPush = onCall(
             logger.error("[sendAdminTestPush] failed:", err);
             throw new HttpsError("unavailable", "Couldn't send a test notification.");
         }
+    }
+);
+
+// ── Admin booking actions ─────────────────────────────────────────────────────
+//
+// Bookings have no client write path at all (`firestore.rules`), so what the
+// admin's booking pages change goes through these, checked like every other
+// admin callable.
+
+async function requireAdminBooking(request) {
+    const admin = await requireAdminCaller(request);
+    const {bookingId} = request.data ?? {};
+    if (typeof bookingId !== "string" || !bookingId) {
+        throw new HttpsError("invalid-argument", "No booking specified.");
+    }
+    const booking = await getBookingById(bookingId);
+    if (!booking) {
+        throw new HttpsError("not-found", "That booking could not be found.");
+    }
+    return {admin, booking};
+}
+
+/**
+ * Marks whether the client came ("came"), didn't ("no-show"), or clears the
+ * mark ("pending"). Allowed from the day of the appointment onwards: before
+ * then nobody can have come or not.
+ */
+exports.adminSetAttendance = onCall(
+    {cors: true},
+    async (request) => {
+        const {admin, booking} = await requireAdminBooking(request);
+        const {attendance} = request.data;
+        if (!Object.hasOwn(ATTENDANCE_STATUS, attendance)) {
+            throw new HttpsError("invalid-argument", "Unknown attendance.");
+        }
+        if (booking.status === "cancelled") {
+            throw new HttpsError("failed-precondition", "This booking was cancelled.");
+        }
+        const start = watDate(booking.startTime);
+        if (!start || watDateKey(start) > watDateKey(new Date())) {
+            throw new HttpsError("failed-precondition", "You can mark this from the day of the appointment.");
+        }
+
+        const status = await setAttendance(booking.id, attendance, admin.email);
+        logger.info("Attendance marked", {bookingId: booking.id, attendance, adminEmail: admin.email});
+        return {bookingId: booking.id, status};
+    }
+);
+
+// A second tap, or two admins at once, shouldn't send the client two emails.
+const MANUAL_REMINDER_GAP_MS = 2 * 60 * 1000;
+
+/**
+ * Emails the client a reminder of their appointment, on the salon's say-so.
+ * Separate from the automatic hour-before email, which still goes out.
+ */
+exports.adminSendBookingReminder = onCall(
+    {cors: true, secrets: [...MAIL_SECRETS, "BOOKING_SECRET"]},
+    async (request) => {
+        const {admin, booking} = await requireAdminBooking(request);
+        if ((booking.status ?? "pending") !== "pending") {
+            throw new HttpsError("failed-precondition", "Only a confirmed booking can be reminded.");
+        }
+        if (!booking.userEmail) {
+            throw new HttpsError("failed-precondition", "This booking has no email address.");
+        }
+        const start = watDate(booking.startTime);
+        if (!start || start.getTime() <= Date.now()) {
+            throw new HttpsError("failed-precondition", "This appointment has already started.");
+        }
+        const last = booking.lastReminderAt?.toMillis?.();
+        if (last && Date.now() - last < MANUAL_REMINDER_GAP_MS) {
+            throw new HttpsError("resource-exhausted", "A reminder was sent a moment ago.");
+        }
+
+        try {
+            await mailService.sendBookingReminder({
+                to: booking.userEmail,
+                booking: {
+                    userFirstName: booking.userFirstName,
+                    services: booking.services ?? [],
+                    servicesText: booking.servicesText,
+                    startTime: booking.startTime,
+                    manageUrl: makeManageUrl(booking.id, resolveBookingSecret()),
+                },
+            });
+        } catch (err) {
+            logger.error("[adminSendBookingReminder] send failed:", err);
+            throw new HttpsError("unavailable", "Couldn't send the email. Please try again.");
+        }
+
+        await recordManualReminder(booking.id, admin.email);
+        logger.info("Manual reminder sent", {bookingId: booking.id, adminEmail: admin.email});
+        return {sentTo: booking.userEmail};
     }
 );
 

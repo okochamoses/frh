@@ -57,6 +57,11 @@ class MailService {
     return this.sendEmail({ to, subject, html });
   }
 
+  async sendBookingReminder({ to, booking }) {
+    const { subject, html } = templates.bookingReminder(booking);
+    return this.sendEmail({ to, subject, html });
+  }
+
   async sendServiceComplete({ to, booking }) {
     const { subject, html } = templates.serviceComplete(booking);
     return this.sendEmail({ to, subject, html });

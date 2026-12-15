@@ -36,6 +36,10 @@ async function signInAsAdmin(page, admin) {
     await main.getByRole("button", { name: "Log in", exact: true }).click();
     await expect(page).toHaveURL(/\/admin\/bookings$/, { timeout: 5_000 });
   });
+  // The log-in page redirects to `next` twice (its success handler and its
+  // signed-in effect); the late one can pull the test back here after it has
+  // moved on, as admin-services.spec.js explains. A fresh load drops it.
+  await gotoReady(page, "/admin/bookings");
 }
 
 /** An allowlisted admin who also has a customer profile, so the app can render them. */
@@ -82,8 +86,12 @@ test.describe("recording a walk-in", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].status).toBe("completed");
 
+    // A served visit happened just now, so it is on today's list, already
+    // marked as come.
     await page.getByRole("link", { name: "Back to bookings" }).click();
-    await expect(page.getByRole("cell", { name: "Ngozi" })).toBeVisible();
+    const card = page.locator("main ul > li").filter({ hasText: "Ngozi" });
+    await expect(card).toBeVisible();
+    await expect(card.getByRole("button", { name: "Came" })).toHaveAttribute("aria-pressed", "true");
   });
 
   /*

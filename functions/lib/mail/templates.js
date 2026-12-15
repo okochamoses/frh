@@ -84,6 +84,16 @@ function watDay(iso) {
     return formatWat(iso, {weekday: "long", day: "numeric", month: "long", year: "numeric"});
 }
 
+/** The Lagos calendar day of a stored time or a Date, as "YYYY-MM-DD". */
+function watDayKey(value) {
+    const d = value instanceof Date ? value : watDate(value);
+    return d ? d.toLocaleDateString("en-CA", {timeZone: "Africa/Lagos"}) : null;
+}
+
+function addDayKey(date, days) {
+    return new Date(date.getTime() + days * 24 * 60 * 60 * 1000);
+}
+
 /** The clock alone, 24h so it sets evenly in display type: "11:00". */
 function watTime(iso) {
     return formatWat(iso, {hour: "2-digit", minute: "2-digit", hour12: false});
@@ -555,6 +565,48 @@ const templates = {
         `)}
         ${footer()}
       `, {preheader: `${watTime(startTime)} today · ${SALON_ADDRESS}`}),
+        };
+    },
+
+    /**
+     * The reminder the salon sends by hand from the admin, at any distance
+     * from the appointment, so it names the day rather than saying "in one
+     * hour" as the automatic one does.
+     */
+    bookingReminder({userFirstName, services = [], servicesText, startTime, manageUrl}, now = new Date()) {
+        const entries = services.length ?
+            services.map((s) => [esc(s.title) || "–", duration(s.duration)]) :
+            [[esc(servicesText) || "–", ""]];
+        const day = watDayKey(startTime);
+        const relative = day === watDayKey(now) ? "today" : day === watDayKey(addDayKey(now, 1)) ? "tomorrow" : null;
+        const whenText = relative ?? `on ${watDay(startTime)}`;
+
+        return {
+            subject: `Reminder: your appointment ${whenText} at ${watTime(startTime)} 🌿`,
+            html: shell(`
+        ${hero({
+        kicker: "A quick reminder",
+        title: `See you ${relative ?? "soon"},<br/>${esc(userFirstName) || "Queen"}`,
+        lede: "Your chair is held. Here's everything in one place.",
+    })}
+        ${band(`
+          ${moment({
+        label: relative ? (relative === "today" ? "Today" : "Tomorrow") : "When",
+        value: relative ? watTime(startTime) : watDay(startTime),
+        sub: relative ?
+            SALON_ADDRESS :
+            `<strong style="font-weight:700;">${watTime(startTime)}</strong> &nbsp;·&nbsp; ${SALON_ADDRESS}`,
+    })}
+          ${eyebrow("What we're doing", {color: ASH, margin: "34px 0 14px"})}
+          ${items(entries)}
+          ${rule({margin: "32px 0 26px"})}
+          ${manageUrl ? `
+            ${pillStack([{href: manageUrl, label: "Move or cancel this booking", variant: "quiet"}])}
+            ${fine(`Running late? Call <a href="tel:${PHONE_TEL}" style="color:${SLAT_INK};font-weight:600;text-decoration:none;">${PHONE}</a> and we'll hold the slot where we can.`, {margin: "14px 0 0"})}
+          ` : fine(`Need to change it, or running late? Call <a href="tel:${PHONE_TEL}" style="color:${SLAT_INK};font-weight:600;text-decoration:none;">${PHONE}</a>.`)}
+        `)}
+        ${footer()}
+      `, {preheader: `${relative ? relative[0].toUpperCase() + relative.slice(1) : watDay(startTime)} at ${watTime(startTime)} · ${SALON_ADDRESS}`}),
         };
     },
 

@@ -100,16 +100,15 @@ export async function signOutAdmin() {
 }
 
 /**
- * The labels shown for a booking's `status` on the admin dashboard. Kept in
- * lock-step with the customer-facing `STATUS_BADGES` in
- * `src/app/bookings/page.js` (a `pending` booking reads "Confirmed" there) so
- * staff are never shown a word that contradicts what the customer was told.
- * Colours stay with the admin page's own `STATUS_STYLES` — only the text
- * lives here.
+ * The labels shown for a booking's `status` on the admin dashboard. They agree
+ * with the customer's own (`STATUS` in `components/v2/account/Appointments.jsx`:
+ * a `pending` booking reads "Confirmed" there too), in the salon's words for
+ * the two attendance marks: a `completed` visit is one the client came to.
  */
 export const BOOKING_STATUS_LABELS = {
   pending: "Confirmed",
-  completed: "Completed",
+  completed: "Came",
+  "no-show": "Didn't come",
   cancelled: "Cancelled",
 };
 

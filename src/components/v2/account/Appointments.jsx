@@ -22,6 +22,7 @@ import { useAuth } from "@/app/contexts/AuthContext";
 import { AUTH_MODES } from "@/lib/auth/constants";
 import { subscribeUserBookings } from "@/lib/firebase/bookingService";
 import { optionsForBooking } from "@/lib/booking/rebook";
+import { serviceLines } from "@/lib/booking/bookingView";
 import {
   formatDuration,
   formatWat,
@@ -40,6 +41,8 @@ const STATUS = {
   pending: { label: "Confirmed", className: "bg-gold text-ink" },
   completed: { label: "Completed", className: "bg-cream-100 text-ink-soft" },
   cancelled: { label: "Cancelled", className: "bg-red-50 text-red-700" },
+  // The salon marked that the client didn't come.
+  "no-show": { label: "Missed", className: "bg-cream-100 text-ink-soft" },
 };
 
 /**
@@ -60,24 +63,6 @@ function dateLabel(key, now) {
   const label = longDate(key);
   const { year } = parseKey(key);
   return year === now.getFullYear() ? label : `${label} ${year}`;
-}
-
-function serviceLines(booking) {
-  if (Array.isArray(booking.services) && booking.services.length > 0) {
-    return booking.services.map((s, i) => ({
-      key: `${s.title}-${i}`,
-      title: s.title || "Service",
-      price: s.price,
-      duration: s.duration,
-    }));
-  }
-  // Older bookings stored one pipe-joined string rather than a list.
-  if (booking.servicesText) {
-    return booking.servicesText
-      .split(" | ")
-      .map((title, i) => ({ key: `text-${i}`, title: title.trim() }));
-  }
-  return [];
 }
 
 function AppointmentCard({ booking, now }) {
