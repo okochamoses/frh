@@ -7,36 +7,42 @@ import ClosingCta from "@/components/v2/sections/ClosingCta";
 export const metadata = {
   title: "The free 4C hair guide — Flourish Roots Hair",
   description:
-    "The routine we hand our own clients: wash days, detangling, night care, protective styling and how to read a product label. Free, by email.",
+    "Seven short chapters from our founder on moisture, detangling, shrinkage, protective styles, night care and products, plus a printable hair care tracker. Free, by email.",
 };
 
-/* The chapters, as they actually are. No claim here about what the guide will
-   do to anyone's hair — the voice guide rules out growth promises, and a lead
-   magnet that over-promises is the fastest way to lose the inbox it just won. */
+/* The chapters of "The Ultimate 4C Hair Survival Guide" (the PDF we email), in
+   its order. Every line below is something the PDF actually covers, so change
+   this list when the PDF changes. No claim here about what the guide will do to
+   anyone's hair — the voice guide rules out growth promises, which is why the
+   PDF's "Growth Secrets That Work" is listed by what it contains. */
 const CHAPTERS = [
   {
-    title: "Moisture, made simple",
-    body: "Why 4C hair reads as dry no matter what you put on it, and the order that actually keeps water in.",
+    title: "Moisture made easy",
+    body: "Why 4C hair dries out so quickly, what to do daily and after every wash, and how to seal it in.",
   },
   {
-    title: "The detangling method",
-    body: "Damp, in sections, from the ends up. The part most salons rush, written out so you can do it at home without losing half your hair to the comb.",
+    title: "The detangling blueprint",
+    body: "Damp, conditioned, in sections, from the ends up. Written out so you can do it at home without losing half your hair to the comb.",
   },
   {
-    title: "Night care",
-    body: "What to do in the ten minutes before bed, which is where most of the breakage you see in the morning is decided.",
+    title: "Shrinkage truths",
+    body: "Why shrinkage is a good sign, and how to stretch your hair with twists, banding or African threading.",
   },
   {
-    title: "How long a style should stay in",
-    body: "Protective styles stop protecting at a point. Here is how to tell when yours has reached it.",
+    title: "Protective style rules",
+    body: "How to prepare your hair, how to tell a style is too tight, and how many weeks to leave it in.",
   },
   {
-    title: "Reading a product label",
-    body: "Which ingredients matter for your porosity and which are there to make the bottle sound expensive.",
+    title: "Night-time routine",
+    body: "What cotton does to 4C hair while you sleep, and what to do before bed instead.",
   },
   {
-    title: "What to buy in Lagos",
-    body: "Products you can find here, at prices that are not an import markup.",
+    title: "Product decoder",
+    body: "Heavy ingredients to watch for on a label, when to trim, and why to stop product-hopping.",
+  },
+  {
+    title: "Keeping your length",
+    body: "The moisture routine again, because dryness is what breaks 4C hair, and a word on eating well.",
   },
 ];
 
@@ -58,16 +64,15 @@ export default function FreeGuidePage() {
                 id="free-guide-heading"
                 className="mt-6 max-w-[15ch] font-display text-[clamp(2.5rem,1.7rem+3.4vw,4.75rem)] uppercase leading-[0.94] text-ink"
               >
-                The routine we hand our own clients
+                Seven secrets for easier 4C hair
               </h1>
             </Reveal>
 
             <Reveal delay={100}>
               <p className="mt-7 max-w-[46ch] text-v2-body text-ink-soft md:text-[1.125rem] md:leading-[1.55]">
-                Six short chapters on looking after 4C hair between
-                appointments — written for hair like yours, and for products you
-                can actually buy in Lagos. It is the same routine we write out
-                for people sitting in our chairs.
+                The Ultimate 4C Hair Survival Guide, written by Mariam, our
+                founder. Seven short chapters on looking after your hair at
+                home, and a tracker you can print and fill in each week.
               </p>
             </Reveal>
 
@@ -102,7 +107,7 @@ export default function FreeGuidePage() {
           id="chapters-heading"
           eyebrow="What is in it"
           title="What is in the guide"
-          lede="Six chapters. Short enough to read on a bus, specific enough to use on your next wash day."
+          lede="Seven chapters and a printable tracker. Short enough to read on a bus, specific enough to use on your next wash day."
         />
 
         <ol className="mt-12 grid gap-x-10 border-t border-ink/15 md:mt-16 md:grid-cols-2">

@@ -4,17 +4,16 @@ import { useState } from "react";
 import { ArrowRight, Check, Loader2 } from "lucide-react";
 import Reveal from "@/components/v2/ui/Reveal";
 
-/* Exactly the three things the guide was already described as covering — the
-   list is a re-setting of that sentence, not a new promise about the contents. */
+/* Three of the guide's seven chapters, in its own order. The full list is on
+   /free-guide; keep both to what the PDF actually covers. */
 const CONTAINS = [
-  "Wash days",
-  "Night care",
+  "Moisture and detangling",
   "How long a protective style should really stay in",
+  "Night care",
 ];
 
 /**
- * The page's lowest-commitment way in: an email address for the routine we hand
- * our own clients.
+ * The page's lowest-commitment way in: an email address for the free guide.
  *
  * A full-bleed band in the brand's single accent, split in two: the pitch on
  * the left with the three things the guide covers, and the form on the right.
@@ -71,8 +70,8 @@ export default function NewsletterSection() {
               The free 4C hair guide
             </h2>
             <p className="mt-7 max-w-[42ch] text-v2-body text-ink/75 md:text-[1.125rem] md:leading-[1.55]">
-              The routine we hand our own clients, written for Lagos weather and
-              products you can actually find.
+              Seven short chapters from our founder on looking after 4C hair at
+              home, and a tracker you can print.
             </p>
           </Reveal>
 
