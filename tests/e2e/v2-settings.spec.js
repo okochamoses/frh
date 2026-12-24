@@ -84,7 +84,9 @@ test("logging in fills the form in place, without leaving the page", async ({ pa
   await expect(page).toHaveURL(/\/settings$/);
   await expect(page.getByLabel("First name")).toHaveValue("Ada");
   await expect(page.getByLabel("Surname")).toHaveValue("Lovelace");
-  await expect(page.getByLabel("Mobile number")).toHaveValue("+2348012345678");
+  // Stored as +2348012345678; shown the way a Nigerian writes it.
+  await expect(page.getByLabel("Country code")).toHaveValue("NG");
+  await expect(page.getByLabel("Mobile number")).toHaveValue("0801 234 5678");
   // The address is how you log in, so it is shown but not editable.
   await expect(page.getByLabel("Email")).toBeDisabled();
 });
@@ -118,7 +120,7 @@ test("a number the booking flow would refuse is refused here too", async ({ page
   await page.getByLabel("Mobile number").fill("0123");
   await page.getByRole("button", { name: "Save changes" }).click();
 
-  await expect(page.getByText(/enter a full mobile number/i)).toBeVisible();
+  await expect(page.getByText(/enter a full nigerian mobile number/i)).toBeVisible();
   await expect(page.getByLabel("Mobile number")).toBeFocused();
   await expect(page.getByText("Saved.")).toBeHidden();
 });
@@ -135,6 +137,24 @@ test("a local number is stored the way everything downstream expects", async ({ 
   await expect
     .poll(async () => (await readUserProfile(user.uid))?.mobileNumber, { timeout: 10_000 })
     .toBe("+2348031234567");
+});
+
+test("a number from abroad keeps its country, and can move to another", async ({ page }) => {
+  const user = await seedUser({ email: uniqueEmail("v2-abroad"), mobileNumber: "+447400123456" });
+  await gotoReady(page, "/settings");
+  await logInHere(page, user);
+
+  await expect(page.getByLabel("Country code")).toHaveValue("GB");
+  await expect(page.getByLabel("Mobile number")).toHaveValue("7400123456");
+
+  await page.getByLabel("Country code").selectOption("US");
+  await page.getByLabel("Mobile number").fill("(201) 555-0123");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Saved.")).toBeVisible();
+
+  await expect
+    .poll(async () => (await readUserProfile(user.uid))?.mobileNumber, { timeout: 10_000 })
+    .toBe("+12015550123");
 });
 
 test("the number can be cleared — a Google sign-up may never have had one", async ({ page }) => {

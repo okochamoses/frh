@@ -11,14 +11,23 @@
 import { useRef, useState } from "react";
 import Button from "@/components/v2/ui/Button";
 import Input from "@/components/v2/ui/Input";
+import PhoneField from "@/components/v2/ui/PhoneField";
 import { signUpWithEmail } from "@/lib/firebase/authService";
+import { DEFAULT_COUNTRY, normaliseMobile } from "@/lib/phone";
 import { getSignUpErrorMessage } from "@/lib/auth/errors";
 import { VALIDATION } from "@/lib/auth/constants";
 import { AuthHeading, AuthSwitch, FormError, focusFirstInvalid, GoogleButton, OrDivider } from "./ui";
 import useGoogleAuth from "./useGoogleAuth";
 import { signUpErrorsFor } from "./validate";
 
-const EMPTY = { firstName: "", lastName: "", phone: "", password: "", confirmPassword: "" };
+const EMPTY = {
+  firstName: "",
+  lastName: "",
+  phone: "",
+  phoneCountry: DEFAULT_COUNTRY,
+  password: "",
+  confirmPassword: "",
+};
 
 export default function SignUpForm({
   email,
@@ -46,11 +55,12 @@ export default function SignUpForm({
     });
   };
 
-  const change = (field) => (e) => {
-    const { value } = e.target;
+  const set = (field, value) => {
     setForm((prev) => ({ ...prev, [field]: value }));
-    clear(field);
+    // A new country changes what the number means, so its error goes too.
+    clear(field === "phoneCountry" ? "phone" : field);
   };
+  const change = (field) => (e) => set(field, e.target.value);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -66,7 +76,7 @@ export default function SignUpForm({
 
     setLoading(true);
     try {
-      onDone(await signUpWithEmail(values));
+      onDone(await signUpWithEmail({ ...values, phone: normaliseMobile(values.phone, values.phoneCountry) }));
     } catch (err) {
       setError(getSignUpErrorMessage(err));
     } finally {
@@ -122,15 +132,14 @@ export default function SignUpForm({
           }}
         />
 
-        <Input
+        <PhoneField
+          variant="account"
           label="Mobile number"
-          placeholder="Mobile Number"
-          type="tel"
-          inputMode="tel"
-          autoComplete="tel"
           value={form.phone}
+          onChange={(v) => set("phone", v)}
+          country={form.phoneCountry}
+          onCountryChange={(c) => set("phoneCountry", c)}
           error={fieldErrors.phone}
-          onChange={change("phone")}
         />
 
         <Input

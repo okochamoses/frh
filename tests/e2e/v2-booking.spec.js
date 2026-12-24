@@ -6,6 +6,7 @@ import {
   listBookingsFor,
   listBookingsWhere,
   readUserProfile,
+  findAuthUserByEmail,
   uniqueEmail,
 } from "../support/emulator.js";
 import { V2AuthModal } from "../support/v2-auth-modal.js";
@@ -413,13 +414,55 @@ test.describe("booking", () => {
     await page.getByLabel("Email (optional)").fill("not-an-email");
     await review.click();
 
-    await expect(main(page).getByRole("alert").filter({ hasText: "Enter a full mobile number" })).toBeVisible();
+    await expect(main(page).getByRole("alert").filter({ hasText: "Enter a full Nigerian mobile number" })).toBeVisible();
     await expect(main(page).getByRole("alert").filter({ hasText: "doesn't look right" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Your details" })).toBeVisible();
 
     // Fixing a field clears its error.
     await page.getByLabel("Phone number").fill("08031234567");
-    await expect(main(page).getByRole("alert").filter({ hasText: "Enter a full mobile number" })).toHaveCount(0);
+    await expect(main(page).getByRole("alert").filter({ hasText: "Enter a full Nigerian mobile number" })).toHaveCount(0);
+  });
+
+  test("a guest from abroad picks their country and books with their own number", async ({ page }) => {
+    await openBooking(page);
+    await addBarrelTwistAndPickTime(page, openWeekday(2));
+
+    await page.getByLabel("Your name").fill("Amara");
+    await page.getByLabel("Country code").selectOption("GB");
+    // Typed the way it is dialled in the UK, trunk zero and all.
+    await page.getByLabel("Phone number").fill("07400 123456");
+    await slip(page).getByRole("button", { name: "Review booking" }).click();
+
+    await expect(main(page).getByText("Amara · +44 7400123456")).toBeVisible();
+    await confirmBooking(page);
+
+    const [booking] = await listBookingsWhere("userMobileNumber", "+447400123456");
+    expect(booking.userFirstName).toBe("Amara");
+    expect(booking.guest).toBe(true);
+  });
+
+  test("a UK number typed under Nigeria is caught, not saved as Nigerian", async ({ page }) => {
+    await openBooking(page);
+    await addBarrelTwistAndPickTime(page, openWeekday(2));
+    await page.getByLabel("Your name").fill("Amara");
+
+    // Before the picker this passed as +2347400123456: a number nobody answers.
+    await page.getByLabel("Phone number").fill("07400 123456");
+    await slip(page).getByRole("button", { name: "Review booking" }).click();
+    await expect(
+      main(page).getByRole("alert").filter({ hasText: "Not a Nigerian number? Change +234 to your country." })
+    ).toBeVisible();
+
+    // A number with its own code is read as that country's, and moves into the
+    // picker once the field is left.
+    await page.getByLabel("Phone number").fill("+44 7400 123456");
+    await page.getByLabel("Phone number").press("Tab");
+    await expect(page.getByLabel("Country code")).toHaveValue("GB");
+    await expect(page.getByLabel("Phone number")).toHaveValue("7400123456");
+
+    await slip(page).getByRole("button", { name: "Review booking" }).click();
+    await expect(page.getByRole("heading", { name: "Check and confirm" })).toBeVisible();
+    expect(await listBookingsWhere("userMobileNumber", "+2347400123456")).toHaveLength(0);
   });
 
   test("a returning guest is remembered on this device", async ({ page }) => {
@@ -438,8 +481,9 @@ test.describe("booking", () => {
     await expect(main(page).getByText(`Your next visit: ${shortLabel(d)} at 10:00`, { exact: false })).toBeVisible();
     await addBarrelTwistAndPickTime(page, openWeekday(5));
     await expect(page.getByLabel("Your name")).toHaveValue("Kemi");
-    // Remembered in the stored +234 form.
-    await expect(page.getByLabel("Phone number")).toHaveValue("+2348055556666");
+    // Stored as +2348055556666, shown back the way it was typed.
+    await expect(page.getByLabel("Country code")).toHaveValue("NG");
+    await expect(page.getByLabel("Phone number")).toHaveValue("0805 555 6666");
   });
 
   test("an account holder can sign in at the Details step instead", async ({ page }) => {
@@ -505,7 +549,7 @@ test.describe("booking", () => {
     const phone = page.getByLabel("Mobile number");
     await phone.fill("0803");
     await slip(page).getByRole("button", { name: "Review booking" }).click();
-    await expect(main(page).getByRole("alert")).toContainText("Enter a full mobile number");
+    await expect(main(page).getByRole("alert")).toContainText("Enter a full Nigerian mobile number");
 
     await phone.fill("08031234567");
     await slip(page).getByRole("button", { name: "Review booking" }).click();
@@ -851,6 +895,21 @@ test.describe("a guest who makes an account", () => {
     const mine = await listBookingsFor(before.userId);
     expect(mine).toHaveLength(1);
     expect(mine[0].id).toBe(before.id);
+  });
+
+  test("an account can be made with a number from abroad", async ({ page }) => {
+    await openBooking(page);
+    const modal = new V2AuthModal(page);
+    await page.getByRole("button", { name: "Log in" }).first().click();
+    await expect(modal.dialog).toBeVisible();
+    await page.getByRole("button", { name: "Sign up" }).click();
+    await modal.phoneCountry.selectOption("US");
+    const email = uniqueEmail("abroad-signup");
+    await modal.signUp({ firstName: "Ifeoma", email, phone: "(201) 555-0123" });
+    await modal.expectClosed();
+
+    const account = await findAuthUserByEmail(email);
+    expect((await readUserProfile(account.localId)).mobileNumber).toBe("+12015550123");
   });
 
   test("signing in to an existing account claims the guest's bookings", async ({ page }) => {

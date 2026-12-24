@@ -230,6 +230,27 @@ test.describe("guest bookings (anonymous session, no account)", () => {
     expect(booking.totalAmount).toBe(10000);
   });
 
+  test("a guest from abroad books with their own country code", async () => {
+    const { idToken } = await anonymousSession();
+    const book = (mobileNumber) =>
+      callFunction(
+        "createBooking",
+        { serviceTitles: [SERVICE], startTime: nextOpenSlot(), guest: { firstName: "Amara", mobileNumber } },
+        idToken
+      );
+
+    // A UK mobile saved as Nigerian is a number nobody answers, so neither form
+    // of that mistake gets through: the old page's bare 0… and a stray +234.
+    for (const wrong of ["07400123456", "+2347400123456"]) {
+      const { error } = await book(wrong);
+      expect(error?.message, wrong).toContain("full mobile number");
+    }
+
+    const { result, error } = await book("+447400123456");
+    expect(error).toBeUndefined();
+    expect((await readBooking(result.bookingId)).userMobileNumber).toBe("+447400123456");
+  });
+
   test("a guest can book with no email at all", async () => {
     const { idToken } = await anonymousSession();
     const { result, error } = await callFunction(

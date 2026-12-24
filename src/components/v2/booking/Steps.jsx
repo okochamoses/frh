@@ -23,6 +23,7 @@ import {
   whatsappUrl,
 } from "@/lib/booking/calendarLinks";
 import { displayMobile } from "@/lib/phone";
+import PhoneField from "@/components/v2/ui/PhoneField";
 import ServicePhoto from "./ServicePhoto";
 import { HEADING, PillButton, useV2PortalContainer } from "./ui";
 
@@ -151,6 +152,8 @@ export function DetailsStep({
   user,
   phone,
   onPhone,
+  phoneCountry,
+  onPhoneCountry,
   phoneError,
   guest,
   onGuest,
@@ -197,18 +200,16 @@ export function DetailsStep({
             placeholder="Chioma"
             error={guestErrors.firstName}
           />
-          <Field
+          <PhoneField
             id="guest-phone"
             label="Phone number"
             required
-            type="tel"
             name="tel"
-            inputMode="tel"
-            autoComplete="tel"
             enterKeyHint="next"
             value={guest.phone}
-            onChange={(e) => onGuest({ phone: e.target.value })}
-            placeholder="08031234567"
+            onChange={(phone) => onGuest({ phone })}
+            country={guest.country}
+            onCountryChange={(country) => onGuest({ country })}
             hint="For calls or WhatsApp about this booking only."
             error={guestErrors.phone}
           />
@@ -252,22 +253,20 @@ export function DetailsStep({
           <p className="font-body text-[15px] font-bold text-ink">{name}</p>
           <p className="truncate font-body text-[13px] text-ink-soft">
             {user.email}
-            {user.mobileNumber ? ` · ${user.mobileNumber}` : ""}
+            {user.mobileNumber ? ` · ${displayMobile(user.mobileNumber)}` : ""}
           </p>
         </div>
       </div>
 
       {!user.mobileNumber && (
         <div className="max-w-sm">
-          <Field
+          <PhoneField
             id="booking-phone"
             label="Mobile number"
-            type="tel"
-            inputMode="tel"
-            autoComplete="tel"
             value={phone}
-            onChange={(e) => onPhone(e.target.value)}
-            placeholder="08031234567"
+            onChange={onPhone}
+            country={phoneCountry}
+            onCountryChange={onPhoneCountry}
             hint="The salon uses it only to reach you about this booking. It's saved to your profile."
             error={phoneError}
           />

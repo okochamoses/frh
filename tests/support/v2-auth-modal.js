@@ -19,6 +19,10 @@ export class V2AuthModal extends AuthModal {
     // The "Already have an account? Log in" line at the foot of sign-up. `.last()`
     // because the submit button above it carries the same name on the other view.
     this.switchToSignIn = this.dialog.getByText("Log in", { exact: true }).last();
+    // The number sits behind a country picker; the placeholder is an example
+    // number for the picked country, so the label is what stays put.
+    this.phone = this.dialog.getByLabel("Mobile number");
+    this.phoneCountry = this.dialog.getByLabel("Country code");
   }
 }
 

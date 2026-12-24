@@ -29,10 +29,11 @@ import { normaliseMobile } from "@/lib/phone";
  * the wrong account, so an ambiguous match is no match.
  *
  * @param {Array<{uid: string, firstName?: string, lastName?: string, email?: string, mobileNumber?: string|null}>} customers
- * @param {string} mobileNumber
+ * @param {string} mobileNumber As typed at the desk.
+ * @param {string} [country] The country picked beside it; profiles are read as stored.
  */
-export function findCustomerByMobile(customers, mobileNumber) {
-  const wanted = normaliseMobile(mobileNumber ?? "");
+export function findCustomerByMobile(customers, mobileNumber, country) {
+  const wanted = normaliseMobile(mobileNumber ?? "", country);
   if (!wanted) return null;
 
   const hits = (customers ?? []).filter(

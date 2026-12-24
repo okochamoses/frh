@@ -94,6 +94,26 @@ test.describe("recording a walk-in", () => {
     await expect(card.getByRole("button", { name: "Came" })).toHaveAttribute("aria-pressed", "true");
   });
 
+  test("records a visitor from abroad with their own country code", async ({ page }) => {
+    const admin = await seedAdminWithProfile();
+    await signInAsAdmin(page, admin);
+    await gotoReady(page, "/admin/bookings/new");
+
+    await retryInteraction(async () => {
+      await page.getByRole("button", { name: `Add ${SIMPLE_SERVICE}`, exact: true }).first().click();
+      await expect(page.getByRole("button", { name: "Record visit" })).toBeEnabled({ timeout: 3_000 });
+    });
+
+    await page.getByLabel("Country code").selectOption("GH");
+    await page.getByLabel("Phone").fill("024 123 4567");
+    await page.getByLabel("First name").fill("Esi");
+    await page.getByRole("button", { name: "Record visit" }).click();
+    await expect(page.getByRole("heading", { name: "Visit recorded" })).toBeVisible();
+
+    const [row] = await listBookingsWhere("channel", "walk-in");
+    expect(row.userMobileNumber).toBe("+233241234567");
+  });
+
   /*
    * The regression test for the whole portal-container problem. It fails the
    * moment the sheet portals to <body> instead of into `.v2-root`.

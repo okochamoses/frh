@@ -20,7 +20,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { MOBILE_HINT, isValidMobile, normaliseMobile } from "@/lib/phone";
+import { DEFAULT_COUNTRY, isValidMobile, mobileHint, normaliseMobile } from "@/lib/phone";
+import PhoneField from "@/components/v2/ui/PhoneField";
 import { VALIDATION } from "@/lib/auth/constants";
 import { createWalkInBooking } from "@/lib/firebase/bookingService";
 import { subscribeAllCustomers } from "@/lib/firebase/adminService";
@@ -42,7 +43,7 @@ import { HEADING, PillButton, Toast, useToast } from "@/components/v2/booking/ui
 
 // Mirrors MAX_NOTES_LENGTH in functions/lib/notes.js.
 const MAX_NOTES = 500;
-const EMPTY_CUSTOMER = { firstName: "", phone: "", email: "" };
+const EMPTY_CUSTOMER = { firstName: "", phone: "", country: DEFAULT_COUNTRY, email: "" };
 // ServicesStep reads `history` with .get()/.has(), so it must be a real Map.
 // Nobody's past visits are relevant at the desk, so it is permanently empty —
 // hoisted rather than built inline so the grid isn't handed a new identity on
@@ -53,7 +54,7 @@ const EMPTY_HISTORY = new Map();
 function customerErrorsFor(customer) {
   const errors = {};
   if (!customer.firstName.trim()) errors.firstName = "Who is this booking for?";
-  if (!isValidMobile(customer.phone)) errors.phone = MOBILE_HINT;
+  if (!isValidMobile(customer.phone, customer.country)) errors.phone = mobileHint(customer.country);
   if (customer.email.trim() && !VALIDATION.EMAIL_REGEX.test(customer.email.trim())) {
     errors.email = "That email address doesn't look right.";
   }
@@ -126,24 +127,27 @@ export default function WalkInBookingForm() {
    * confirm. Nothing here is sent; the server does its own match.
    */
   const match = useMemo(
-    () => findCustomerByMobile(customers, customer.phone),
-    [customers, customer.phone]
+    () => findCustomerByMobile(customers, customer.phone, customer.country),
+    [customers, customer.phone, customer.country]
   );
   const matchName = customerName(match);
   const emailAlreadyTheirs =
     match?.email && match.email.toLowerCase() === customer.email.trim().toLowerCase();
 
-  const setField = (key) => (e) => {
-    setCustomer((prev) => ({ ...prev, [key]: e.target.value }));
-    setCustomerErrors((prev) => ({ ...prev, [key]: undefined }));
+  const setValue = (key, value) => {
+    setCustomer((prev) => ({ ...prev, [key]: value }));
+    // A new country changes what the number means, so its error goes too.
+    setCustomerErrors((prev) => ({ ...prev, [key === "country" ? "phone" : key]: undefined }));
     setError(null);
   };
+  const setField = (key) => (e) => setValue(key, e.target.value);
 
   const useMatchDetails = () => {
     if (!match) return;
     setCustomer((prev) => ({
       firstName: prev.firstName.trim() || match.firstName || "",
       phone: prev.phone,
+      country: prev.country,
       email: match.email || prev.email,
     }));
     setCustomerErrors({});
@@ -188,7 +192,7 @@ export default function WalkInBookingForm() {
         services: options,
         customer: {
           firstName: customer.firstName.trim(),
-          mobileNumber: normaliseMobile(customer.phone),
+          mobileNumber: normaliseMobile(customer.phone, customer.country),
           email: customer.email.trim() || null,
         },
         served,
@@ -295,15 +299,15 @@ export default function WalkInBookingForm() {
         <aside className="lg:sticky lg:top-6 lg:w-[22rem] lg:shrink-0">
         <Section title="Client">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1">
-            <Field
+            <PhoneField
               id="walkin-phone"
               label="Phone"
               required
-              type="tel"
-              inputMode="tel"
               autoComplete="off"
               value={customer.phone}
-              onChange={setField("phone")}
+              onChange={(v) => setValue("phone", v)}
+              country={customer.country}
+              onCountryChange={(c) => setValue("country", c)}
               error={customerErrors.phone}
               hint={!customerErrors.phone && matchName ? `${matchName} has an account.` : undefined}
             />

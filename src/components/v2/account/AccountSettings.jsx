@@ -13,7 +13,8 @@
  * The phone rules are deliberately the booking flow's, not v1's. V1 accepted
  * anything starting `+234` or `0`, so a profile could hold a number that
  * `createBooking` would then refuse — a client could save it here and be told
- * it was wrong at the till.
+ * it was wrong at the till. The field is the booking flow's too: a country
+ * picker set to Nigeria, with a saved number split back into country and digits.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -21,19 +22,22 @@ import Link from "next/link";
 import { useAuth } from "@/app/contexts/AuthContext";
 import { AUTH_MODES } from "@/lib/auth/constants";
 import { updateUserProfile } from "@/lib/firebase/userService";
-import { MOBILE_HINT, isValidMobile, normaliseMobile } from "@/lib/phone";
+import { DEFAULT_COUNTRY, isValidMobile, mobileHint, normaliseMobile, splitMobile } from "@/lib/phone";
 import Button from "@/components/v2/ui/Button";
 import Input from "@/components/v2/ui/Input";
+import PhoneField from "@/components/v2/ui/PhoneField";
 import PageHero from "@/components/v2/sections/PageHero";
 
-const EMPTY = { firstName: "", lastName: "", mobileNumber: "" };
+const EMPTY = { firstName: "", lastName: "", mobileNumber: "", mobileCountry: DEFAULT_COUNTRY };
 
 function fieldsFor(user) {
   if (!user) return EMPTY;
+  const { country, number } = splitMobile(user.mobileNumber ?? "");
   return {
     firstName: user.firstName ?? "",
     lastName: user.lastName ?? "",
-    mobileNumber: user.mobileNumber ?? "",
+    mobileNumber: number,
+    mobileCountry: country,
   };
 }
 
@@ -61,18 +65,20 @@ export default function AccountSettings() {
     setSaved(false);
   }, [user?.uid]);
 
-  const change = useCallback((field) => (e) => {
-    const { value } = e.target;
+  const set = useCallback((field, value) => {
     setFields((prev) => ({ ...prev, [field]: value }));
+    // A new country changes what the number means, so its error goes too.
+    const errorKey = field === "mobileCountry" ? "mobileNumber" : field;
     setErrors((prev) => {
-      if (!prev[field]) return prev;
+      if (!prev[errorKey]) return prev;
       const next = { ...prev };
-      delete next[field];
+      delete next[errorKey];
       return next;
     });
     setFormError(null);
     setSaved(false);
   }, []);
+  const change = useCallback((field) => (e) => set(field, e.target.value), [set]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -83,8 +89,8 @@ export default function AccountSettings() {
     if (!fields.firstName.trim()) next.firstName = "Please tell us your name.";
     // Blank is allowed: a client may have signed up with Google and never given
     // a number. A number that is there has to be one we can actually call.
-    if (fields.mobileNumber.trim() && !isValidMobile(fields.mobileNumber)) {
-      next.mobileNumber = MOBILE_HINT;
+    if (fields.mobileNumber.trim() && !isValidMobile(fields.mobileNumber, fields.mobileCountry)) {
+      next.mobileNumber = mobileHint(fields.mobileCountry);
     }
     setErrors(next);
     if (Object.keys(next).length) {
@@ -99,7 +105,7 @@ export default function AccountSettings() {
     // Stored in E.164 whatever was typed, so the profile and a guest booking
     // hold the same number in the same shape.
     const mobileNumber = fields.mobileNumber.trim()
-      ? normaliseMobile(fields.mobileNumber)
+      ? normaliseMobile(fields.mobileNumber, fields.mobileCountry)
       : null;
     const updates = {
       firstName: fields.firstName.trim(),
@@ -197,15 +203,14 @@ export default function AccountSettings() {
                 </p>
               </div>
 
-              <Input
+              <PhoneField
+                variant="account"
                 label="Mobile number"
-                type="tel"
-                inputMode="tel"
-                autoComplete="tel"
-                placeholder="08031234567"
                 value={fields.mobileNumber}
+                onChange={(v) => set("mobileNumber", v)}
+                country={fields.mobileCountry}
+                onCountryChange={(c) => set("mobileCountry", c)}
                 error={errors.mobileNumber}
-                onChange={change("mobileNumber")}
               />
 
               {formError && (

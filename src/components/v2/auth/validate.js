@@ -12,7 +12,7 @@
  */
 
 import { validateEmail, validatePassword } from "@/lib/auth/validators";
-import { MOBILE_HINT, isValidMobile } from "@/lib/phone";
+import { isValidMobile, mobileHint } from "@/lib/phone";
 import { VALIDATION } from "@/lib/auth/constants";
 
 const emailError = (email) => {
@@ -38,7 +38,7 @@ export function resetErrorsFor({ email }) {
   return errors;
 }
 
-export function signUpErrorsFor({ firstName, lastName, email, phone, password, confirmPassword }) {
+export function signUpErrorsFor({ firstName, lastName, email, phone, phoneCountry, password, confirmPassword }) {
   const errors = {};
 
   if (!firstName?.trim()) errors.firstName = "Please tell us your name.";
@@ -48,9 +48,9 @@ export function signUpErrorsFor({ firstName, lastName, email, phone, password, c
   if (emailProblem) errors.email = emailProblem;
 
   // The shared check, so a number accepted at booking is accepted here too —
-  // including pasted forms like 2348031234567 or +234 (0) 803….
+  // including pasted forms like 2348031234567, +234 (0) 803… or +44 7400….
   if (!phone?.trim()) errors.phone = "We need a number to reach you about your appointment.";
-  else if (!isValidMobile(phone)) errors.phone = MOBILE_HINT;
+  else if (!isValidMobile(phone, phoneCountry)) errors.phone = mobileHint(phoneCountry);
 
   const passwordCheck = validatePassword(password);
   if (!passwordCheck.valid) {

@@ -14,7 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/app/contexts/AuthContext";
 import { AUTH_MODES, VALIDATION } from "@/lib/auth/constants";
 import { ensureGuestSession } from "@/lib/firebase/authService";
-import { MOBILE_HINT, isValidMobile, normaliseMobile } from "@/lib/phone";
+import { DEFAULT_COUNTRY, isValidMobile, mobileHint, normaliseMobile, splitMobile } from "@/lib/phone";
 import { createBooking, subscribeUserBookings } from "@/lib/firebase/bookingService";
 import { updateMobileNumber } from "@/lib/firebase/userService";
 import { LOOK_BY_SLUG, SERVICE_BY_TITLE, isCatalogueLive } from "@/lib/booking/catalogue";
@@ -83,14 +83,28 @@ function writeStorage(storage, key, value) {
   }
 }
 
-const EMPTY_GUEST = { firstName: "", phone: "", email: "" };
+const EMPTY_GUEST = { firstName: "", phone: "", country: DEFAULT_COUNTRY, email: "" };
+
+/**
+ * A guest remembered on this device. The number was saved in E.164, so it is
+ * split back into the picker's country and the box's digits.
+ */
+function restoredGuest(saved) {
+  const { country, number } = splitMobile(saved.phone ?? "", saved.country ?? DEFAULT_COUNTRY);
+  return {
+    firstName: typeof saved.firstName === "string" ? saved.firstName : "",
+    phone: number,
+    country,
+    email: typeof saved.email === "string" ? saved.email : "",
+  };
+}
 
 /** Field errors for a guest's details; an empty object when they're fine. Mirrors functions/lib/guest.js. */
 function guestErrorsFor(guest) {
   const errors = {};
   if (!guest.firstName.trim()) errors.firstName = "Please tell us your name.";
-  if (!isValidMobile(guest.phone)) {
-    errors.phone = MOBILE_HINT;
+  if (!isValidMobile(guest.phone, guest.country)) {
+    errors.phone = mobileHint(guest.country);
   }
   if (guest.email.trim() && !VALIDATION.EMAIL_REGEX.test(guest.email.trim())) {
     errors.email = "That email address doesn't look right.";
@@ -140,6 +154,7 @@ export default function BookingFlow() {
   const [query, setQuery] = useState("");
   const [dismissedNudges, setDismissedNudges] = useState([]);
   const [phone, setPhone] = useState("");
+  const [phoneCountry, setPhoneCountry] = useState(DEFAULT_COUNTRY);
   const [phoneError, setPhoneError] = useState(null);
   const [notes, setNotes] = useState("");
   const [guest, setGuest] = useState(EMPTY_GUEST);
@@ -201,7 +216,7 @@ export default function BookingFlow() {
       if (titles.length && saved.step >= 2 && saved.step <= 4) setStep(saved.step);
     }
     const savedGuest = readStorage("localStorage", GUEST_KEY);
-    if (savedGuest && typeof savedGuest === "object") setGuest({ ...EMPTY_GUEST, ...savedGuest });
+    if (savedGuest && typeof savedGuest === "object") setGuest(restoredGuest(savedGuest));
     const savedView = readStorage("localStorage", VIEW_KEY);
     if (savedView === "grid" || savedView === "list") setView(savedView);
     setRestored(true);
@@ -450,7 +465,8 @@ export default function BookingFlow() {
     setGuest((g) => ({ ...g, ...patch }));
     setGuestErrors((e) => {
       const next = { ...e };
-      for (const k of Object.keys(patch)) delete next[k];
+      // A new country changes what the number means, so its error goes too.
+      for (const k of Object.keys(patch)) delete next[k === "country" ? "phone" : k];
       return next;
     });
   };
@@ -469,7 +485,9 @@ export default function BookingFlow() {
       }
       writeStorage("localStorage", GUEST_KEY, {
         firstName: guest.firstName.trim(),
-        phone: normaliseMobile(guest.phone),
+        phone: normaliseMobile(guest.phone, guest.country),
+        // Kept beside the number for the codes countries share (+1 is Canada too).
+        country: guest.country,
         email: guest.email.trim(),
       });
       goTo(4);
@@ -479,14 +497,14 @@ export default function BookingFlow() {
       goTo(4);
       return;
     }
-    if (!isValidMobile(phone)) {
-      setPhoneError(MOBILE_HINT);
+    if (!isValidMobile(phone, phoneCountry)) {
+      setPhoneError(mobileHint(phoneCountry));
       return;
     }
     setPhoneError(null);
     setBusy(true);
     try {
-      const normalised = normaliseMobile(phone);
+      const normalised = normaliseMobile(phone, phoneCountry);
       await updateMobileNumber(user.uid, normalised);
       updateUser({ mobileNumber: normalised });
       goTo(4);
@@ -510,7 +528,7 @@ export default function BookingFlow() {
         await ensureGuestSession();
         guestDetails = {
           firstName: guest.firstName.trim(),
-          mobileNumber: normaliseMobile(guest.phone),
+          mobileNumber: normaliseMobile(guest.phone, guest.country),
           email: guest.email.trim() || null,
         };
       }
@@ -569,7 +587,7 @@ export default function BookingFlow() {
     : {
         guest: true,
         name: guest.firstName.trim(),
-        phone: guest.phone.trim() ? normaliseMobile(guest.phone) : "",
+        phone: guest.phone.trim() ? normaliseMobile(guest.phone, guest.country) : "",
         email: guest.email.trim() || null,
       };
 
@@ -706,6 +724,11 @@ export default function BookingFlow() {
               phone={phone}
               onPhone={(v) => {
                 setPhone(v);
+                setPhoneError(null);
+              }}
+              phoneCountry={phoneCountry}
+              onPhoneCountry={(c) => {
+                setPhoneCountry(c);
                 setPhoneError(null);
               }}
               phoneError={phoneError}
