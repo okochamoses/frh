@@ -1,5 +1,6 @@
 /**
- * Finding a returning client at the front desk.
+ * Who the salon's customers are: the full list for the admin's Customers page,
+ * and finding a returning client at the front desk.
  *
  * Staff know a regular by their phone number, not their email — but email is
  * what the server matches a walk-in to an account on, because Firebase Auth
@@ -13,7 +14,89 @@
  * is already streaming into the admin dashboard.
  */
 
-import { normaliseMobile } from "@/lib/phone";
+import { displayMobile, normaliseMobile, stripSpacing } from "@/lib/phone";
+
+const plainName = (name) => String(name ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+
+/**
+ * What makes two bookings the same person: the number (or the email, when
+ * there is no number) together with the name. The number alone would fold a
+ * daughter into her mother's row and hide her.
+ */
+function personKey(name, mobileNumber, email) {
+  const contact = normaliseMobile(mobileNumber ?? "") || String(email ?? "").trim().toLowerCase();
+  const plain = plainName(name);
+  return contact || plain ? `${contact}|${plain}` : null;
+}
+
+const millis = (timestamp) => timestamp?.toMillis?.() ?? 0;
+
+/**
+ * Everyone the salon has served or is about to: account holders, plus the
+ * people who booked as a guest or were added at the desk. Those last two have
+ * no `users` document, so their details exist only on their bookings.
+ *
+ * Each person appears once. A booking on someone's account is already covered
+ * by their profile, and so is one made without signing in under the same name
+ * and number. Cancelled bookings count: the salon still has that contact.
+ *
+ * Guests have `uid: null`, the details from their latest booking, and the date
+ * of their first one as `createdAt`. Newest first.
+ *
+ * @param {Array<object>} accounts Profiles, from `subscribeAllCustomers`.
+ * @param {Array<object>} bookings From `subscribeAllBookings`.
+ */
+export function listCustomers(accounts, bookings) {
+  const uids = new Set(accounts.map((c) => c.uid));
+  const known = new Set(
+    accounts.flatMap((c) => [
+      personKey(c.firstName, c.mobileNumber, c.email),
+      personKey(customerName(c), c.mobileNumber, c.email),
+    ])
+  );
+
+  const guests = new Map();
+  const oldestFirst = [...bookings].sort((a, b) => millis(a.createdAt) - millis(b.createdAt));
+  for (const b of oldestFirst) {
+    if (uids.has(b.userId)) continue;
+    const key = personKey(b.userFirstName, b.userMobileNumber, b.userEmail);
+    if (!key || known.has(key)) continue;
+
+    const earlier = guests.get(key);
+    guests.set(key, {
+      uid: null,
+      key,
+      firstName: b.userFirstName ?? null,
+      email: b.userEmail || earlier?.email || null,
+      mobileNumber: b.userMobileNumber ?? null,
+      provider: earlier?.provider ?? (b.channel === "walk-in" ? "Walk-in" : "Guest booking"),
+      createdAt: earlier?.createdAt ?? b.createdAt ?? null,
+    });
+  }
+
+  return [...accounts.map((c) => ({ ...c, key: c.uid })), ...guests.values()].sort(
+    (a, b) => millis(b.createdAt) - millis(a.createdAt)
+  );
+}
+
+/**
+ * Whether a customer matches what was typed in the search box. A number is
+ * found however it was typed or stored: 0803…, 0803 123 4567 or +234803….
+ */
+export function matchesCustomer(customer, search) {
+  const term = search.trim().toLowerCase();
+  if (!term) return true;
+
+  const text = [customer.firstName, customer.lastName, customer.email].filter(Boolean).join(" ");
+  if (text.toLowerCase().includes(term)) return true;
+
+  const { mobileNumber } = customer;
+  const digits = stripSpacing(term);
+  if (!mobileNumber || !/^\+?\d+$/.test(digits)) return false;
+  return [normaliseMobile(mobileNumber), stripSpacing(displayMobile(mobileNumber))].some((n) =>
+    n.includes(digits)
+  );
+}
 
 /**
  * The one customer holding this number, or null.

@@ -3,32 +3,42 @@
 import { useEffect, useMemo, useState } from "react";
 import { merriweather } from "@/app/fonts";
 import { formatWat } from "@/lib/booking/schedule";
-import { subscribeAllCustomers } from "@/lib/firebase/adminService";
+import { listCustomers, matchesCustomer } from "@/lib/booking/customers";
+import { subscribeAllBookings, subscribeAllCustomers } from "@/lib/firebase/adminService";
 
+/**
+ * Everyone the salon has a contact for. Accounts live in `users`; a guest or
+ * a walk-in exists only on their bookings, so the list is built from both.
+ */
 export default function AdminCustomersPage() {
-  const [customers, setCustomers] = useState(null);
+  const [accounts, setAccounts] = useState(null);
+  const [bookings, setBookings] = useState(null);
   const [error, setError] = useState(null);
   const [search, setSearch] = useState("");
 
   useEffect(() => {
-    return subscribeAllCustomers(setCustomers, (err) => {
+    const onError = (err) => {
       console.error("Admin customers subscription error:", err);
       setError("Couldn't load customers.");
-    });
+    };
+    const stopAccounts = subscribeAllCustomers(setAccounts, onError);
+    const stopBookings = subscribeAllBookings(setBookings, onError);
+    return () => {
+      stopAccounts();
+      stopBookings();
+    };
   }, []);
 
-  const filtered = useMemo(() => {
-    if (!Array.isArray(customers)) return [];
-    const term = search.trim().toLowerCase();
-    if (!term) return customers;
-    return customers.filter((c) =>
-      [c.firstName, c.lastName, c.email, c.mobileNumber]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase()
-        .includes(term)
-    );
-  }, [customers, search]);
+  // Waits for both, so guests don't drop in a moment after the accounts.
+  const customers = useMemo(
+    () => (accounts && bookings ? listCustomers(accounts, bookings) : null),
+    [accounts, bookings]
+  );
+
+  const filtered = useMemo(
+    () => (customers ?? []).filter((c) => matchesCustomer(c, search)),
+    [customers, search]
+  );
 
   return (
     <div>
@@ -63,13 +73,13 @@ export default function AdminCustomersPage() {
             </thead>
             <tbody className="divide-y divide-stone-100">
               {filtered.map((c) => (
-                <tr key={c.uid}>
+                <tr key={c.key}>
                   <td className="px-4 py-3">
                     {[c.firstName, c.lastName].filter(Boolean).join(" ") || "—"}
                   </td>
                   <td className="px-4 py-3">{c.email || "—"}</td>
                   <td className="px-4 py-3">{c.mobileNumber || "—"}</td>
-                  <td className="px-4 py-3 capitalize">{c.provider || "—"}</td>
+                  <td className={`px-4 py-3 ${c.uid ? "capitalize" : ""}`}>{c.provider || "—"}</td>
                   <td className="whitespace-nowrap px-4 py-3">
                     {formatWat(c.createdAt, { withTime: false }) ?? "—"}
                   </td>
