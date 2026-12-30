@@ -25,7 +25,7 @@ import {
  */
 
 const CONFIRMATION_SUBJECT = "Your booking is confirmed";
-const OWNER_SUBJECT = "New booking:";
+const OWNER_SUBJECT = "New booking";
 const OWNER_ADDRESS = process.env.SMTP_USER || "owner@flourish.local";
 
 const SERVICE = "Barrel Twist";

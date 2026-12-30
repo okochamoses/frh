@@ -31,7 +31,7 @@ import {
 
 const CONFIRMATION_SUBJECT = "Your booking is confirmed";
 const THANK_YOU_SUBJECT = "Thank you for visiting";
-const OWNER_SUBJECT = "New booking:";
+const OWNER_SUBJECT = "New booking";
 // `functions/lib/mail/config.js` LOCAL_MAIL — where owner notifications land
 // when the functions emulator points nodemailer at MailDev.
 const OWNER_ADDRESS = process.env.SMTP_USER || "owner@flourish.local";
