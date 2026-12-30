@@ -14,7 +14,7 @@
  *
  * `variant` matches the field to its neighbours: "booking" for the booking
  * flow and the admin desk (Steps.jsx's Field), "account" for sign-up and the
- * account page (ui/Input).
+ * account page (ui/Input), "guide" for the white pills on /free-guide.
  */
 
 import { useId } from "react";
@@ -40,6 +40,16 @@ const STYLES = {
     border: "border-latte",
     errorBorder: "border-red-700",
     input: "px-4 text-v2-body placeholder:text-ink-soft",
+    hint: "text-v2-body-sm text-ink-soft",
+    error: "text-v2-body-sm text-red-700",
+  },
+  guide: {
+    wrap: "grid gap-2",
+    label: "type-eyebrow [&>span]:normal-case [&>span]:tracking-normal",
+    box: "h-12 rounded-full bg-white transition-colors duration-200 ease-out focus-within:border-ink",
+    border: "border-ink/20",
+    errorBorder: "border-red-700",
+    input: "px-4 text-v2-body placeholder:text-ash",
     hint: "text-v2-body-sm text-ink-soft",
     error: "text-v2-body-sm text-red-700",
   },

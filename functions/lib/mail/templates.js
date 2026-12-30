@@ -716,34 +716,42 @@ const templates = {
         };
     },
 
-    newsletterWelcome({firstName}) {
+    /**
+     * The free hair guide. Linked rather than attached: the PDF is 5MB, which
+     * is slow to receive on mobile data and likelier to be filtered.
+     *
+     * What it says about the guide follows the PDF; keep it in step with
+     * /free-guide.
+     */
+    guide({firstName, downloadUrl, unsubscribeUrl}) {
         return {
-            subject: "You're in! Welcome to the Flourish Roots family 🌿",
+            subject: "Your 4C hair guide is here",
             html: shell(`
         ${hero({
-        kicker: "Subscribed",
-        title: `You're in,<br/>${esc(firstName) || "Queen"}`,
-        lede: "One letter a month, from the chair in Isolo.",
+        kicker: "Your free guide",
+        title: "Seven secrets for<br/>easier 4C hair",
+        lede: `Hi ${esc(firstName) || "there"}, here is The Ultimate 4C Hair Survival Guide, written by Mariam, our founder.`,
     })}
         ${band(`
-          ${para("No noise, no daily mail. Once a month we send what we've learned on the floor, and what's opening up at the salon.")}
+          ${pillStack([{href: downloadUrl, label: "Download the guide", variant: "ink"}])}
+          ${fine("It's a 5MB PDF. Save it to your phone and you can read it without data.", {margin: "14px 0 32px"})}
           ${rows([
-        ["Hair care", "What's working on 4C hair this season: moisture, growth, and the mistakes we keep undoing."],
-        ["First access", "New slots and services, before they reach the site."],
-        ["Perks", "Subscriber-only offers on the treatments we believe in."],
-    ], {margin: "0 0 32px"})}
-          ${quoted("One of the best natural hair salons I've visited. They handled my hair with such care.")}
-          ${fine("A client, Isolo", {margin: "12px 0 0 20px"})}
+        ["Read", "Seven short chapters on looking after 4C hair at home."],
+        ["Print", "A tracker to fill in each week, so you can see what your hair responds to."],
+    ])}
+          ${fine(unsubscribeUrl ?
+        `You also asked for our hair tips, news and offers, so you'll hear from us by email. <a href="${unsubscribeUrl}" style="color:${INK};text-decoration:underline;">Unsubscribe</a> any time.` :
+        "You asked for the guide only, so we haven't added you to our newsletter.", {margin: "28px 0 0"})}
         `)}
         ${closing({
         kicker: "Isolo, Lagos · By appointment",
-        title: "Your hair has been through enough",
-        body: "Book a slot in Isolo and let us get it back.",
+        title: "Rather have us do it?",
+        body: "Book a visit and we'll look after your hair in the chair.",
         cta: `${SITE}/booking`,
         ctaLabel: "Book a salon visit",
     })}
         ${footer()}
-      `, {preheader: "One letter a month, from the chair in Isolo."}),
+      `, {preheader: "Download it now and keep it on your phone."}),
         };
     },
 

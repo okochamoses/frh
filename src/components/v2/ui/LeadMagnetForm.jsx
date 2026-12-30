@@ -1,55 +1,56 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check } from "lucide-react";
 import Button from "@/components/v2/ui/Button";
-
-const ENDPOINT =
-  "https://us-central1-flourish-roots.cloudfunctions.net/leadMagnet";
+import NewsletterOptIn from "@/components/v2/ui/NewsletterOptIn";
+import PhoneField from "@/components/v2/ui/PhoneField";
+import { signupSource, useGuideSignup } from "@/components/v2/ui/useGuideSignup";
+import { DEFAULT_COUNTRY, isValidMobile, mobileHint, normaliseMobile } from "@/lib/phone";
 
 /**
- * The guide sign-up, posting to the same `leadMagnet` function the v1 page
- * uses — this is a re-skin of a working form, not a second one.
+ * The guide sign-up on /free-guide, which is also where the short link in the
+ * salon's text messages (/guide) lands.
  *
  * First name is optional and says so: an optional field that looks required is
  * the commonest reason a one-field form becomes a two-field drop-off. The
  * success state replaces the form rather than sitting above it, so nobody
  * submits twice wondering whether it worked.
+ *
+ * Someone arriving from a text is also asked for their number. The salon texts
+ * every client each Thursday; matching a number to an email is what lets it
+ * write to that person instead. Nobody else sees the field.
  */
 export default function LeadMagnetForm({ tone = "light" }) {
   const [email, setEmail] = useState("");
   const [firstName, setFirstName] = useState("");
-  const [status, setStatus] = useState("idle"); // idle | loading | done | error
-  const [error, setError] = useState("");
+  const [newsletter, setNewsletter] = useState(false);
+  const [mobile, setMobile] = useState("");
+  const [country, setCountry] = useState(DEFAULT_COUNTRY);
+  const [mobileError, setMobileError] = useState("");
+  // Read after mount: the page is a static file, so the server render cannot
+  // know which link brought someone here.
+  const [fromText, setFromText] = useState(false);
+  const { status, error, submit } = useGuideSignup("free-guide");
+
+  useEffect(() => setFromText(signupSource("") === "sms"), []);
 
   const dark = tone === "dark";
 
-  async function onSubmit(event) {
+  function onSubmit(event) {
     event.preventDefault();
-    if (status === "loading" || !email.trim()) return;
-
-    setStatus("loading");
-    setError("");
-    try {
-      const res = await fetch(ENDPOINT, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: email.trim(),
-          firstName: firstName.trim() || undefined,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setStatus("error");
-        setError(data.error || "That did not go through. Try again?");
-        return;
-      }
-      setStatus("done");
-    } catch {
-      setStatus("error");
-      setError("That did not go through. Check your connection and try again.");
+    const typed = mobile.trim();
+    if (typed && !isValidMobile(typed, country)) {
+      setMobileError(mobileHint(country));
+      return;
     }
+    setMobileError("");
+    submit({
+      email,
+      newsletter,
+      firstName: firstName.trim(),
+      mobileNumber: typed ? normaliseMobile(typed, country) : "",
+    });
   }
 
   if (status === "done") {
@@ -127,6 +128,28 @@ export default function LeadMagnetForm({ tone = "light" }) {
         />
       </div>
 
+      {fromText && (
+        <PhoneField
+          variant="guide"
+          label="The number we text you on"
+          optional
+          value={mobile}
+          onChange={setMobile}
+          country={country}
+          onCountryChange={setCountry}
+          error={mobileError}
+          hint="Tick the box below too, and we can email you instead of texting."
+        />
+      )}
+
+      <NewsletterOptIn
+        className="mt-1"
+        dark={dark}
+        checked={newsletter}
+        onChange={setNewsletter}
+        note="You'll get the guide either way. Unsubscribe any time."
+      />
+
       {error && (
         <p
           id="lead-error"
@@ -146,11 +169,6 @@ export default function LeadMagnetForm({ tone = "light" }) {
       >
         {status === "loading" ? "Sending" : "Send me the guide"}
       </Button>
-
-      <p className={`text-v2-body-sm ${dark ? "text-white/50" : "text-ash"}`}>
-        One email with the guide, then the occasional note from the salon.
-        Unsubscribe in one click, any time.
-      </p>
     </form>
   );
 }

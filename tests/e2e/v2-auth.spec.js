@@ -93,7 +93,7 @@ test.describe("the modal", () => {
     await dialog(page).getByRole("button", { name: "Sign up", exact: true }).click();
 
     await expect(dialog(page).getByRole("heading", { name: "Create account" })).toBeVisible();
-    await expect(dialog(page).getByLabel("Email")).toHaveValue("kemi@example.com");
+    await expect(dialog(page).getByLabel("Email", { exact: true })).toHaveValue("kemi@example.com");
     // Still a modal, still no navigation.
     await expect(page).toHaveURL(/\/$/);
   });

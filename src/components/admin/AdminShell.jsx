@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarDays, LogOut, Scissors, Share, Users, X } from "lucide-react";
+import { CalendarDays, LogOut, Mail, Scissors, Share, Users, X } from "lucide-react";
 import { merriweather } from "@/app/fonts";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,6 +21,7 @@ const NAV = [
   { href: "/admin/bookings", label: "Bookings", icon: CalendarDays },
   { href: "/admin/services", label: "Hairstyles", icon: Scissors },
   { href: "/admin/customers", label: "Customers", icon: Users },
+  { href: "/admin/newsletter", label: "Newsletter", icon: Mail },
 ];
 
 /**

@@ -23,6 +23,7 @@ import {
   whatsappUrl,
 } from "@/lib/booking/calendarLinks";
 import { displayMobile } from "@/lib/phone";
+import NewsletterOptIn from "@/components/v2/ui/NewsletterOptIn";
 import PhoneField from "@/components/v2/ui/PhoneField";
 import ServicePhoto from "./ServicePhoto";
 import { HEADING, PillButton, useV2PortalContainer } from "./ui";
@@ -145,7 +146,8 @@ export function NotesField({ value, onChange, max }) {
  *
  * No account is needed: a guest gives a name and a phone number (email is
  * optional, for the confirmation). Clients who already have an account can
- * log in instead and skip the form. Either way they can leave a note.
+ * log in instead and skip the form. Either way they can leave a note, and join
+ * the newsletter; `onNewsletter` is null for someone already on it.
  */
 export function DetailsStep({
   hydrated,
@@ -162,7 +164,11 @@ export function DetailsStep({
   notes,
   onNotes,
   maxNotes,
+  newsletter,
+  onNewsletter,
 }) {
+  const optIn = onNewsletter && <NewsletterOptIn checked={newsletter} onChange={onNewsletter} />;
+
   if (!hydrated) {
     return <p className="rounded-v2-xl bg-cream-100 p-6 text-sm text-ink-soft">Checking your account…</p>;
   }
@@ -229,6 +235,7 @@ export function DetailsStep({
               hint="Add it if you'd like your confirmation by email."
               error={guestErrors.email}
             />
+            {optIn && <div className="mt-3">{optIn}</div>}
           </div>
           <div className="sm:col-span-2">
             <NotesField value={notes} onChange={onNotes} max={maxNotes} />
@@ -278,6 +285,8 @@ export function DetailsStep({
       <p className="text-sm text-ink-soft">
         We&apos;ll send your confirmation to <b className="text-ink">{user.email}</b>.
       </p>
+
+      {optIn}
     </div>
   );
 }

@@ -32,13 +32,11 @@ service cloud.firestore {
     }
 
     // ── Newsletter subscribers ────────────────────────────────────────────────
-    // Anyone can subscribe (no auth required for the lead magnet).
-    // Reads and deletes are blocked — subscriber data stays server-side only.
+    // Written only by the cloud functions, which record what each person agreed
+    // to. Admins can read the list; nobody can change it from a browser.
     match /newsletter_subscribers/{email} {
-      allow create, update: if request.resource.data.email is string
-                            && request.resource.data.email.matches('.*@.*')
-                            && request.resource.data.email == email;
-      allow read, delete: if false;
+      allow read: if isAdmin();
+      allow write: if false;
     }
 
     // ── User profiles ─────────────────────────────────────────────────────────

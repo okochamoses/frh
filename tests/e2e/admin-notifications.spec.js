@@ -55,7 +55,7 @@ test.describe("admin notifications bell", () => {
 
     await page.setViewportSize({ width: 390, height: 844 });
     const tabs = page.getByRole("navigation", { name: "Admin" });
-    await expect(tabs.getByRole("link")).toHaveText(["Bookings", "Hairstyles", "Customers"]);
+    await expect(tabs.getByRole("link")).toHaveText(["Bookings", "Hairstyles", "Customers", "Newsletter"]);
     await openBell(page);
     if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/admin-phone.png` });
   });

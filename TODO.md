@@ -49,7 +49,8 @@
 ## Nice to have
 
 - [ ] Test booking flow end-to-end in staging (create booking → confirm Firestore write → confirm emails arrive)
-- [ ] Verify newsletter subscribe → Firestore write → welcome email chain works
+- [x] Verify newsletter subscribe → Firestore write → welcome email chain works — replaced by `requestGuide`, covered by `tests/e2e/guide-signup.spec.js`
+- [ ] Connect Kit (`functions/lib/kit.js`): needs the salon's account, the `KIT_API_KEY` secret and the sending domain's DNS records; covered against a stand-in by `tests/e2e/newsletter.spec.js`
 - [ ] Add `functions/lib/` to `.gitignore` if going with prebuild approach
 
 ## Booking flow audit (2026-09-12)

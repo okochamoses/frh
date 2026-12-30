@@ -93,8 +93,8 @@ export default function FreeGuidePage() {
             <div className="rounded-v2-4xl bg-sand p-7 md:p-10">
               <p className="type-eyebrow">Where should we send it?</p>
               <p className="mt-4 mb-7 max-w-[34ch] text-v2-body text-ink-soft">
-                It arrives in a couple of minutes. No payment, and nothing to
-                download twice.
+                We&apos;ll email you a link to download it. It takes a couple
+                of minutes, and it&apos;s free.
               </p>
               <LeadMagnetForm />
             </div>

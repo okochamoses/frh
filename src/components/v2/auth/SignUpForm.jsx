@@ -11,8 +11,10 @@
 import { useRef, useState } from "react";
 import Button from "@/components/v2/ui/Button";
 import Input from "@/components/v2/ui/Input";
+import NewsletterOptIn from "@/components/v2/ui/NewsletterOptIn";
 import PhoneField from "@/components/v2/ui/PhoneField";
 import { signUpWithEmail } from "@/lib/firebase/authService";
+import { joinNewsletter } from "@/lib/firebase/newsletterService";
 import { DEFAULT_COUNTRY, normaliseMobile } from "@/lib/phone";
 import { getSignUpErrorMessage } from "@/lib/auth/errors";
 import { VALIDATION } from "@/lib/auth/constants";
@@ -41,8 +43,15 @@ export default function SignUpForm({
   const [fieldErrors, setFieldErrors] = useState({});
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [newsletter, setNewsletter] = useState(false);
 
-  const google = useGoogleAuth({ onDone, onError: setError });
+  // Not waited for: the account is open, and joining the list is a side errand.
+  const done = (profile) => {
+    if (newsletter) joinNewsletter();
+    onDone(profile);
+  };
+
+  const google = useGoogleAuth({ onDone: done, onError: setError });
   const busy = loading || google.busy;
 
   const clear = (field) => {
@@ -76,7 +85,7 @@ export default function SignUpForm({
 
     setLoading(true);
     try {
-      onDone(await signUpWithEmail({ ...values, phone: normaliseMobile(values.phone, values.phoneCountry) }));
+      done(await signUpWithEmail({ ...values, phone: normaliseMobile(values.phone, values.phoneCountry) }));
     } catch (err) {
       setError(getSignUpErrorMessage(err));
     } finally {
@@ -161,6 +170,8 @@ export default function SignUpForm({
           error={fieldErrors.confirmPassword}
           onChange={change("confirmPassword")}
         />
+
+        <NewsletterOptIn checked={newsletter} onChange={setNewsletter} />
 
         <FormError>{error}</FormError>
 

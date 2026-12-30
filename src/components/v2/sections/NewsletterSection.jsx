@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { ArrowRight, Check, Loader2 } from "lucide-react";
 import Reveal from "@/components/v2/ui/Reveal";
+import NewsletterOptIn from "@/components/v2/ui/NewsletterOptIn";
+import { useGuideSignup } from "@/components/v2/ui/useGuideSignup";
 
 /* Three of the guide's seven chapters, in its own order. The full list is on
    /free-guide; keep both to what the PDF actually covers. */
@@ -27,31 +29,12 @@ const CONTAINS = [
  */
 export default function NewsletterSection() {
   const [email, setEmail] = useState("");
-  const [status, setStatus] = useState("idle"); // idle | loading | done | error
-  const [error, setError] = useState("");
+  const [newsletter, setNewsletter] = useState(false);
+  const { status, error, submit } = useGuideSignup("site");
 
-  async function onSubmit(e) {
+  function onSubmit(e) {
     e.preventDefault();
-    if (status === "loading") return;
-
-    setStatus("loading");
-    setError("");
-    try {
-      /*
-       * Imported here rather than at the top of the file. The service pulls in
-       * firebase/firestore and the app init — about 145kB — and this section
-       * sits at the bottom of /v2, /about, /journal and /shop, where
-       * most visitors never touch the form. Loading it on submit keeps that
-       * weight off every one of those pages.
-       */
-      const { subscribe } = await import("@/lib/firebase/newsletterService");
-      await subscribe(email);
-      setStatus("done");
-      setEmail("");
-    } catch (err) {
-      setStatus("error");
-      setError(err?.message || "Something went wrong. Please try again.");
-    }
+    submit({ email, newsletter });
   }
 
   return (
@@ -109,7 +92,8 @@ export default function NewsletterSection() {
                     Check your inbox
                   </span>
                   <span className="mt-1 block text-v2-body text-ink-soft">
-                    The guide is on its way.
+                    The guide is on its way. If it isn&apos;t there in a few
+                    minutes, look in your promotions or spam folder.
                   </span>
                 </span>
               </div>
@@ -159,22 +143,16 @@ export default function NewsletterSection() {
                   </p>
                 )}
 
-                {/* States what happens to the address, which we know, rather
-                    than a sending-frequency or unsubscribe promise, which is
-                    still unsettled. See the TODO below. */}
-                <p className="mt-5 text-v2-body-sm text-ink-soft">
-                  We&apos;ll email the guide to this address.
-                </p>
+                <NewsletterOptIn
+                  className="mt-6"
+                  checked={newsletter}
+                  onChange={setNewsletter}
+                  note="You'll get the guide either way. Unsubscribe any time."
+                />
               </form>
             )}
           </div>
         </Reveal>
-
-        {/* TODO: a one-line reassurance about sending frequency and
-            unsubscribing belongs under the field, once the list's actual
-            policy is settled. Left out rather than guessed at — an invented
-            promise is worse than none on the one control asking for a
-            reader's data. */}
       </div>
     </section>
   );

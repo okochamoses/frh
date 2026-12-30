@@ -86,4 +86,4 @@ function parseGuest(guest) {
     return {firstName, mobileNumber, email};
 }
 
-module.exports = {parseGuest, normaliseMobile, MAX_UPCOMING_PER_GUEST};
+module.exports = {parseGuest, normaliseMobile, parseMobile, MOBILE_ERROR, MAX_UPCOMING_PER_GUEST};

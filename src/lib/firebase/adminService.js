@@ -18,7 +18,8 @@ import {
   signOut,
 } from "firebase/auth";
 import { collection, doc, getDoc, onSnapshot } from "firebase/firestore";
-import { auth, db } from "./config";
+import { httpsCallable } from "firebase/functions";
+import { auth, db, functions } from "./config";
 import { watInstant } from "@/lib/booking/schedule";
 
 const googleProvider = new GoogleAuthProvider();
@@ -163,4 +164,35 @@ export function subscribeAllCustomers(onNext, onError) {
     },
     onError
   );
+}
+
+/** Everyone who asked for the guide or joined the newsletter, newest first. */
+export function subscribeNewsletter(onNext, onError) {
+  return onSnapshot(
+    collection(db, "newsletter_subscribers"),
+    (snapshot) => {
+      const rows = snapshot.docs.map((d) => ({ ...d.data(), email: d.id }));
+      const when = (s) => s.consentAt ?? s.subscribedAt ?? "";
+      rows.sort((a, b) => String(when(b)).localeCompare(String(when(a))));
+      onNext(rows);
+    },
+    onError
+  );
+}
+
+/**
+ * Brings Kit's list and ours into line.
+ *
+ * @returns {Promise<{added: number, left: number, remaining: number}>}
+ */
+export async function syncKit() {
+  try {
+    const { data } = await httpsCallable(functions, "adminSyncKit", { timeout: 180_000 })();
+    return data;
+  } catch (err) {
+    // The function is only deployed once the salon's Kit key is in place, and
+    // a call to one that isn't there fails as "internal" or "not-found".
+    const missing = err?.code === "functions/internal" || err?.code === "functions/not-found";
+    throw new Error(missing ? "Kit isn't connected yet. Nothing was changed." : err.message);
+  }
 }

@@ -66,6 +66,16 @@
     "trailingSlash": false,
     "redirects": [
       {
+        "source": "/guide",
+        "destination": "/free-guide?utm_source=sms&utm_medium=sms&utm_campaign=hair-guide",
+        "type": 302
+      },
+      {
+        "source": "/guide/download",
+        "destination": "https://drive.google.com/uc?export=download&id=174gb78cQrGpPWxf068MzacaJPuogv8n8",
+        "type": 302
+      },
+      {
         "source": "/v2",
         "destination": "/",
         "type": 301

@@ -73,9 +73,10 @@ async function call(name, payload, fallback) {
  * @param {string} params.startTime                 ISO datetime string
  * @param {{firstName: string, mobileNumber: string, email?: string|null}} [params.guest]
  * @param {string} [params.notes]
+ * @param {boolean} [params.newsletter]  True only if they ticked the box
  * @returns {Promise<{bookingId: string, startTime: string, endTime: string, totalAmount: number}>}
  */
-export async function createBooking({ services, startTime, guest, notes }) {
+export async function createBooking({ services, startTime, guest, notes, newsletter }) {
   return call(
     "createBooking",
     {
@@ -83,6 +84,7 @@ export async function createBooking({ services, startTime, guest, notes }) {
       startTime,
       ...(guest ? { guest } : {}),
       ...(notes?.trim() ? { notes: notes.trim() } : {}),
+      ...(newsletter ? { newsletter: true } : {}),
     },
     "Booking failed. Please try again."
   );

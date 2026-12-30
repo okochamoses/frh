@@ -17,9 +17,9 @@ function createTransporter() {
 const from = () => `"${MAIL_CONFIG.fromName}" <${MAIL_CONFIG.fromAddress}>`;
 
 class MailService {
-  async sendEmail({ to, subject, html }) {
+  async sendEmail({ to, subject, html, headers }) {
     const transporter = createTransporter();
-    return transporter.sendMail({ from: from(), to, subject, html });
+    return transporter.sendMail({ from: from(), to, subject, html, headers });
   }
 
   async sendWelcomeEmail({ to, firstName }) {
@@ -42,9 +42,17 @@ class MailService {
     return this.sendEmail({ to, subject, html });
   }
 
-  async sendNewsletterWelcome({ to, firstName }) {
-    const { subject, html } = templates.newsletterWelcome({ firstName });
-    return this.sendEmail({ to, subject, html });
+  /** `unsubscribeUrl` is only given for someone who joined the newsletter. */
+  async sendGuide({ to, firstName, downloadUrl, unsubscribeUrl }) {
+    const { subject, html } = templates.guide({ firstName, downloadUrl, unsubscribeUrl });
+    return this.sendEmail({
+      to,
+      subject,
+      html,
+      headers: unsubscribeUrl
+        ? { "List-Unsubscribe": `<${unsubscribeUrl}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" }
+        : undefined,
+    });
   }
 
   async sendAdminDailyDigest({ dateLabel, bookings }) {

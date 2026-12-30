@@ -4,12 +4,11 @@ const {setGlobalOptions} = require("firebase-functions");
 
 initializeApp();
 const {getAuth} = require("firebase-admin/auth");
-const {onDocumentCreated} = require("firebase-functions/v2/firestore");
+const {onDocumentCreated, onDocumentWritten} = require("firebase-functions/v2/firestore");
 const {onRequest, onCall, HttpsError} = require("firebase-functions/v2/https");
 const {defineSecret} = require("firebase-functions/params");
 const logger = require("firebase-functions/logger");
 const mailService = require("./lib/mail/MailService");
-const {validateEmail} = require("./lib/validators");
 const {
     createBooking: writeBooking,
     reassignBookings,
@@ -41,6 +40,15 @@ const {validateSlot, validateWalkInSlot} = require("./lib/bookingRules");
 const {lookup} = require("./lib/serviceCatalogue");
 const {parseGuest, MAX_UPCOMING_PER_GUEST} = require("./lib/guest");
 const {parseNotes} = require("./lib/notes");
+const {
+    parseSignup,
+    recordSignup,
+    recordOptIn,
+    releaseGuide,
+    findByUnsubscribeToken,
+    unsubscribe: writeUnsubscribe,
+} = require("./lib/subscribers");
+const kit = require("./lib/kit");
 const {saveAdminPushToken, deleteAdminPushToken, sendAdminPush} = require("./lib/adminPush");
 const {
     newBookingPush,
@@ -174,24 +182,6 @@ function htmlPage(res, title, message, isError = false) {
 </body>
 </html>`);
 }
-
-// ── Newsletter welcome email ──────────────────────────────────────────────────
-
-exports.onNewsletterSubscribed = onDocumentCreated(
-    {document: "newsletter_subscribers/{email}", secrets: ["SMTP_USER", "SMTP_PASS"]},
-    async (event) => {
-        const email = event.params.email;
-        const subscriberData = event.data.data();
-        const firstName = (subscriberData.name ?? "").trim().split(" ")[0] || undefined;
-
-        try {
-            await mailService.sendNewsletterWelcome({to: email, firstName});
-            logger.info("Newsletter welcome email sent", {email});
-        } catch (err) {
-            logger.error("Failed to send newsletter welcome email", {email, err});
-        }
-    }
-);
 
 // ── Welcome email on new user ─────────────────────────────────────────────────
 
@@ -412,7 +402,7 @@ exports.createBooking = onCall(
     {cors: true, secrets: ["BOOKING_SECRET"]},
     async (request) => {
         const {uid, email, anonymous} = requireCaller(request);
-        const {serviceTitles, startTime, guest, notes} = request.data ?? {};
+        const {serviceTitles, startTime, guest, notes, newsletter} = request.data ?? {};
 
         let priced;
         try {
@@ -467,6 +457,20 @@ exports.createBooking = onCall(
         });
 
         logger.info("Booking created", {bookingId, uid, guest: anonymous});
+
+        // The booking stands whatever happens here.
+        if (newsletter === true && contact.userEmail) {
+            try {
+                await recordOptIn({
+                    email: contact.userEmail,
+                    firstName: contact.userFirstName,
+                    mobileNumber: contact.userMobileNumber,
+                    source: "booking",
+                });
+            } catch (err) {
+                logger.error("[createBooking] newsletter opt-in not saved", {bookingId, err});
+            }
+        }
 
         // The caller just created this booking, so handing them its manage
         // link now is what lets a guest keep hold of it — they have no
@@ -1477,83 +1481,176 @@ exports.schedulerMessages = onRequest(
     }
 );
 
-// ── Lead magnet / newsletter signup ──────────────────────────────────────────
+// ── The free hair guide ──────────────────────────────────────────────────────
 
-const SYSTEME_API_BASE = "https://api.systeme.io";
-const LEAD_GEN_TAG_ID = 1957649;
-const FIRST_NAME_SLUG = "first_name";
+// A redirect in firebase.json, so the file behind it can move or be replaced
+// without breaking the link in guides already sent.
+const GUIDE_URL = `${SITE_BASE}/guide/download`;
 
-exports.leadMagnet = onRequest(
-    {cors: true, secrets: ["SYSTEME_IO_API_KEY"]},
-    async (req, res) => {
-        if (req.method !== "POST") {
-            return res.status(405).json({error: "Method not allowed"});
-        }
+const UNSUBSCRIBE_URL =
+    process.env.FUNCTIONS_EMULATOR === "true" ?
+        `http://127.0.0.1:5001/${process.env.GCLOUD_PROJECT}/us-central1/unsubscribe` :
+        `${FUNCTION_BASE}/unsubscribe`;
 
-        const body = req.body;
+/**
+ * Saves the request and emails the guide.
+ *
+ * Waits for the mail server to accept the message, so "check your inbox" is
+ * only ever shown when something is on its way there.
+ */
+async function handleGuideRequest(data) {
+    const signup = parseSignup(data);
+    if (signup.error) throw new HttpsError("invalid-argument", signup.error);
 
-        const emailValidation = validateEmail(body.email);
-        if (!emailValidation.valid) {
-            return res.status(400).json({error: emailValidation.error});
-        }
-        const email = body.email.trim();
-        const firstName = typeof body.firstName === "string" ? body.firstName.trim() : undefined;
+    const {outcome, subscriber} = await recordSignup(signup);
+    if (outcome === "just-sent") return {sent: true};
+    if (outcome === "address-limit") {
+        throw new HttpsError(
+            "resource-exhausted",
+            "We've already sent the guide to this address today. Look in your spam or promotions folder."
+        );
+    }
+    if (outcome === "daily-limit") {
+        logger.error("[guide] daily sending limit reached; guides are being turned away");
+        throw new HttpsError("resource-exhausted", "We can't send any more guides today. Please try again tomorrow.");
+    }
 
-        const apiKey = process.env.SYSTEME_IO_API_KEY;
-        if (!apiKey) {
-            logger.error("leadMagnet: SYSTEME_IO_API_KEY is not set.");
-            return res.status(503).json({error: "Newsletter signup is not configured."});
-        }
-
-        const headers = {
-            "Content-Type": "application/json",
-            "X-API-Key": apiKey,
-        };
-
-        const fields = firstName ? [{slug: FIRST_NAME_SLUG, value: firstName}] : [];
-
-        let apiRes;
-        try {
-            apiRes = await fetch(`${SYSTEME_API_BASE}/api/contacts`, {
-                method: "POST",
-                headers,
-                body: JSON.stringify({email, fields}),
-            });
-        } catch (err) {
-            logger.error("leadMagnet API error:", err);
-            return res.status(500).json({error: "Something went wrong. Please try again."});
-        }
-
-        const data = await apiRes.json().catch((err) => {
-            logger.error("leadMagnet: failed to parse contact response:", err);
-            return {};
+    try {
+        await mailService.sendGuide({
+            to: subscriber.email,
+            firstName: subscriber.name.split(" ")[0],
+            downloadUrl: GUIDE_URL,
+            unsubscribeUrl: subscriber.status === "active" ? `${UNSUBSCRIBE_URL}?t=${subscriber.unsubscribeToken}` : null,
         });
+    } catch (err) {
+        logger.error("[guide] email failed", err);
+        await releaseGuide(subscriber.email);
+        throw new HttpsError("unavailable", "We couldn't send the guide just now. Please try again in a minute.");
+    }
+    return {sent: true};
+}
 
-        if (!apiRes.ok) {
-            const alreadyExists = data.violations?.some((v) =>
-                v.message?.toLowerCase().includes("already used")
-            );
-            if (alreadyExists) return res.json({success: true});
-            const message = data.detail || data.message || data.error || "Failed to subscribe.";
-            return res.status(apiRes.status).json({error: message});
-        }
+exports.requestGuide = onCall({cors: true, secrets: MAIL_SECRETS}, (request) => handleGuideRequest(request.data));
 
-        if (data.id) {
-            fetch(`${SYSTEME_API_BASE}/api/contacts/${data.id}/tags`, {
-                method: "POST",
-                headers,
-                body: JSON.stringify({tagId: LEAD_GEN_TAG_ID}),
-            })
-                .then((tagRes) => {
-                    if (!tagRes.ok) {
-                        logger.error(`Failed to add Lead Gen tag to contact ${data.id} (${email})`);
-                    }
-                })
-                .catch((err) => {
-                    logger.error(`Tag request failed for contact ${data.id} (${email}):`, err);
-                });
-        }
-
+/** The address the forms used before `requestGuide`. Kept for pages already open in someone's browser. */
+exports.leadMagnet = onRequest({cors: true, secrets: MAIL_SECRETS}, async (req, res) => {
+    if (req.method !== "POST") {
+        return res.status(405).json({error: "Method not allowed"});
+    }
+    try {
+        await handleGuideRequest(req.body);
         return res.json({success: true});
+    } catch (err) {
+        if (err instanceof HttpsError) {
+            return res.status(err.httpErrorCode.status).json({error: err.message});
+        }
+        logger.error("[leadMagnet] failed", err);
+        return res.status(500).json({error: "Something went wrong. Please try again."});
+    }
+});
+
+/**
+ * Leaving the newsletter, from the link in an email.
+ *
+ * Opening the link only asks: mail scanners fetch every link before a person
+ * sees it, and would unsubscribe people who never clicked. The button POSTs,
+ * and so does the "Unsubscribe" that Gmail and Apple Mail show by the sender.
+ */
+exports.unsubscribe = onRequest({cors: true}, async (req, res) => {
+    const token = req.query.t || req.body?.t;
+    const subscriber = await findByUnsubscribeToken(token);
+    if (!subscriber) {
+        return htmlPage(
+            res,
+            "This link doesn't work",
+            "Reply to any of our emails and we'll take you off the list.",
+            true
+        );
+    }
+
+    if (req.method === "POST") {
+        await writeUnsubscribe(subscriber.email);
+    } else if (subscriber.status === "active") {
+        return htmlPage(
+            res,
+            "Leave the newsletter?",
+            `You'll stop getting our hair tips, news and offers. Emails about your appointments will still reach you.
+     <form method="POST" style="margin-top:24px;">
+       <input type="hidden" name="t" value="${token}" />
+       <button type="submit"
+         style="background:${GOLD};color:${DARK};border:0;border-radius:8px;padding:14px 28px;font-size:15px;font-family:Arial,sans-serif;font-weight:700;cursor:pointer;">
+         Unsubscribe
+       </button>
+     </form>`
+        );
+    }
+    return htmlPage(res, "You're off the list", "You won't get our newsletter any more.");
+});
+
+/** The newsletter box on account sign-up. The address comes from the account, never from the request. */
+exports.joinNewsletter = onCall({cors: true}, async (request) => {
+    const {uid, email, anonymous} = requireCaller(request);
+    if (anonymous || !email) {
+        throw new HttpsError("failed-precondition", "Please sign in first.");
+    }
+    const profile = await getUserProfile(uid);
+    await recordOptIn({
+        email,
+        firstName: profile?.firstName,
+        mobileNumber: profile?.mobileNumber,
+        source: "account",
+    });
+    return {joined: true};
+});
+
+// ── Kit, which sends the newsletters ─────────────────────────────────────────
+//
+// `syncSubscriberToKit` and `adminSyncKit` need the KIT_API_KEY secret to
+// exist, or their deploy fails. Everything above works without them: people
+// who join in the meantime are sent over by the first sync.
+
+const KIT_SECRETS = ["KIT_API_KEY"];
+
+exports.syncSubscriberToKit = onDocumentWritten(
+    {document: "newsletter_subscribers/{email}", secrets: KIT_SECRETS, retry: true},
+    async (event) => {
+        const before = event.data.before.data();
+        const after = event.data.after.data();
+        if (!kit.concernsKit(before, after)) return;
+        try {
+            await kit.syncSubscriber((after ?? before).email);
+        } catch (err) {
+            logger.error("[kit] a change did not reach Kit", err);
+            // Thrown, it is tried again for up to a day. A refusal would only be refused again.
+            if (err.temporary !== false) throw err;
+        }
     }
 );
+
+/** Kit calls this when someone unsubscribes, complains, or their address stops working. */
+exports.kitWebhook = onRequest({cors: false}, async (req, res) => {
+    if (req.method !== "POST") return res.status(405).end();
+    if (!(await kit.isFromKit(req.get("X-Kit-Signature"), req.rawBody))) {
+        logger.warn("[kit] refused a webhook message without a valid signature");
+        return res.status(401).end();
+    }
+    await kit.applyWebhook(req.body);
+    return res.status(204).end();
+});
+
+/** The "Sync with Kit" button on the admin's Newsletter page. */
+exports.adminSyncKit = onCall({cors: true, secrets: KIT_SECRETS, timeoutSeconds: 180}, async (request) => {
+    await requireAdminCaller(request);
+    const webhookUrl = process.env.FUNCTIONS_EMULATOR === "true" ?
+        `http://127.0.0.1:5001/${process.env.GCLOUD_PROJECT}/us-central1/kitWebhook` :
+        `${FUNCTION_BASE}/kitWebhook`;
+    try {
+        return await kit.syncAll(webhookUrl);
+    } catch (err) {
+        logger.error("[kit] sync failed", err);
+        if (err.status === 401 || err.status === 403) {
+            throw new HttpsError("failed-precondition", "Kit refused the key we use. It may need replacing.");
+        }
+        throw new HttpsError("unavailable", "Kit didn't answer. Wait a minute and sync again.");
+    }
+});

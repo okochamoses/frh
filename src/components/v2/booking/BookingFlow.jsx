@@ -19,6 +19,7 @@ import { createBooking, subscribeUserBookings } from "@/lib/firebase/bookingServ
 import { updateMobileNumber } from "@/lib/firebase/userService";
 import { LOOK_BY_SLUG, SERVICE_BY_TITLE, isCatalogueLive } from "@/lib/booking/catalogue";
 import { useCatalogueVersion } from "@/lib/booking/useCatalogue";
+import { joinedOnThisDevice, rememberJoined } from "@/lib/newsletter";
 import { track } from "@/lib/analytics";
 import {
   MAX_APPOINTMENT_MINUTES,
@@ -159,9 +160,13 @@ export default function BookingFlow() {
   const [notes, setNotes] = useState("");
   const [guest, setGuest] = useState(EMPTY_GUEST);
   const [guestErrors, setGuestErrors] = useState({});
+  const [newsletter, setNewsletter] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
+  // Read after mount and at each step, since they may join by signing up on the way.
+  const [joined, setJoined] = useState(true);
+  useEffect(() => setJoined(joinedOnThisDevice()), [step, result]);
   // The site footer and nav come back once the booking is made.
   useEffect(() => {
     setBooked(Boolean(result));
@@ -474,6 +479,7 @@ export default function BookingFlow() {
   const continueFromDetails = async () => {
     if (!user) {
       const errors = guestErrorsFor(guest);
+      if (newsletter && !guest.email.trim()) errors.email = "Add your email so we know where to send them.";
       setGuestErrors(errors);
       const first = ["firstName", "phone", "email"].find((k) => errors[k]);
       if (first) {
@@ -537,14 +543,18 @@ export default function BookingFlow() {
         startTime: toInstant(date, time),
         guest: guestDetails,
         notes,
+        newsletter,
       });
+      if (newsletter) rememberJoined();
       track("booking_complete", {
         value: options.reduce((sum, o) => sum + o.price, 0),
         currency: "NGN",
         service_count: options.length,
         services: options.map((o) => o.title).join(", "),
         guest: String(!user),
+        newsletter: newsletter ? "yes" : "no",
       });
+      setNewsletter(false);
       setResult({ ...res, options, contact, notes: notes.trim() });
       clearSnooze();
       scrollTop();
@@ -739,6 +749,16 @@ export default function BookingFlow() {
               notes={notes}
               onNotes={setNotes}
               maxNotes={MAX_NOTES}
+              newsletter={newsletter}
+              onNewsletter={
+                joined
+                  ? null
+                  : (ticked) => {
+                      setNewsletter(ticked);
+                      // The only email error left once it's empty is ours.
+                      if (!ticked && !guest.email.trim()) updateGuest({ email: "" });
+                    }
+              }
             />
           )}
 
