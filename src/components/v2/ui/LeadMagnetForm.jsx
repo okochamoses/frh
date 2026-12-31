@@ -31,7 +31,7 @@ export default function LeadMagnetForm({ tone = "light" }) {
   // Read after mount: the page is a static file, so the server render cannot
   // know which link brought someone here.
   const [fromText, setFromText] = useState(false);
-  const { status, error, submit } = useGuideSignup("free-guide");
+  const { status, error, submit, doneRef } = useGuideSignup("free-guide");
 
   useEffect(() => setFromText(signupSource("") === "sms"), []);
 
@@ -56,7 +56,8 @@ export default function LeadMagnetForm({ tone = "light" }) {
   if (status === "done") {
     return (
       <div
-        className={`flex items-start gap-4 rounded-v2-2xl p-6 ${
+        ref={doneRef}
+        className={`flex scroll-my-32 items-start gap-4 rounded-v2-2xl p-6 ${
           dark ? "bg-white/10 text-white" : "bg-cream-100 text-ink"
         }`}
         role="status"

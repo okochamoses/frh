@@ -121,6 +121,32 @@ test("the text message link asks for the number, and keeps it with the email", a
   expect(await subscriber(email)).toMatchObject({ source: "sms", mobileNumber: "+2348031234567" });
 });
 
+for (const [where, path, field] of [
+  ["text message link", "/free-guide?utm_source=sms", "Email address"],
+  ["homepage form", "/", "Your email address"],
+]) {
+  test(`on a phone, the ${where} leaves "Check your inbox" in view`, async ({ page }) => {
+    await page.setViewportSize({ width: 412, height: 839 });
+    await gotoReady(page, path);
+    await page.getByLabel(field, { exact: true }).fill(uniqueEmail("guide-phone"));
+    // The form shrinks to a short message, which used to end up behind the header.
+    const send = page.getByRole("button", { name: "Send me the guide" });
+    await expect(async () => {
+      await send.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+      await page.waitForTimeout(300);
+      const { y } = await send.boundingBox();
+      expect(Math.abs(y - 396)).toBeLessThan(60);
+    }).toPass();
+    await send.click();
+
+    const done = page.getByText("Check your inbox");
+    await expect(done).toBeVisible();
+    const header = await page.getByRole("banner").first().boundingBox();
+    await expect.poll(async () => (await done.boundingBox()).y).toBeGreaterThan(header.y + header.height);
+    await expect(done).toBeInViewport({ ratio: 1 });
+  });
+}
+
 test("a wrong address is explained on the form", async ({ page }) => {
   await gotoReady(page, "/free-guide");
   await page.getByLabel("Email address").fill("ada@nowhere");

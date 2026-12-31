@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { track } from "@/lib/analytics";
 
 /**
@@ -17,10 +17,18 @@ export function signupSource(fallback) {
  * the foot of most pages, and the one on /free-guide.
  *
  * @param {string} formName  Recorded as the source when the link carried none
+ * @returns `doneRef` goes on the message that replaces the form
  */
 export function useGuideSignup(formName) {
   const [status, setStatus] = useState("idle"); // idle | loading | done | error
   const [error, setError] = useState("");
+  const doneRef = useRef(null);
+
+  // The message is much shorter than the form it replaces, so on a phone it
+  // ends up above the screen. "nearest" moves nothing when it is already in view.
+  useEffect(() => {
+    if (status === "done") doneRef.current?.scrollIntoView({ block: "nearest" });
+  }, [status]);
 
   function fail(message) {
     setStatus("error");
@@ -51,5 +59,5 @@ export function useGuideSignup(formName) {
     }
   }
 
-  return { status, error, submit };
+  return { status, error, submit, doneRef };
 }

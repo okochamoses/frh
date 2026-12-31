@@ -30,7 +30,7 @@ const CONTAINS = [
 export default function NewsletterSection() {
   const [email, setEmail] = useState("");
   const [newsletter, setNewsletter] = useState(false);
-  const { status, error, submit } = useGuideSignup("site");
+  const { status, error, submit, doneRef } = useGuideSignup("site");
 
   function onSubmit(e) {
     e.preventDefault();
@@ -83,7 +83,7 @@ export default function NewsletterSection() {
         <Reveal delay={180} className="lg:col-span-5 lg:col-start-8">
           <div className="rounded-v2-4xl bg-white p-7 md:p-10">
             {status === "done" ? (
-              <div role="status" className="flex items-start gap-4">
+              <div ref={doneRef} role="status" className="flex scroll-my-32 items-start gap-4">
                 <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-ink text-white">
                   <Check aria-hidden className="h-5 w-5" />
                 </span>
